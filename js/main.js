@@ -415,6 +415,7 @@
 
     statusEl.classList.add("hidden");
     if (hint) hint.classList.remove("hidden");
+    window.__spReady = true;
     return true;
   }
 
@@ -473,7 +474,7 @@
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     loopDt = dt;
-    if (player && animator) {
+    if (player && animator && window.__spGameStarted) {
       const cmd = {
         forward: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
         right: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
