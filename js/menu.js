@@ -25,6 +25,7 @@
 
   function showLobby() {
     window.__spGameStarted = false;
+    document.body.classList.remove("sp-playing");
     document.exitPointerLock?.();
     pause.hidden = true;
     lobby.hidden = false;
@@ -34,6 +35,7 @@
   function beginGame() {
     if (!ready) return;
     window.__spGameStarted = true;
+    document.body.classList.add("sp-playing");
     lobby.hidden = true;
     pause.hidden = true;
     document.querySelectorAll("#hud,#crosshair,#hitmark,#toast,#gunhint,#hint").forEach(el => {
