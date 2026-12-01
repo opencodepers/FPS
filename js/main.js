@@ -474,24 +474,23 @@
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
     loopDt = dt;
-    if (player && animator && window.__spGameStarted) {
+    if (player && animator) {
+      // Keep the character and follow camera alive in the lobby, but never
+      // pass movement input through until the player deploys into the match.
+      const playing = !!window.__spGameStarted;
       const cmd = {
-        forward: (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0),
-        right: (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0),
-        sprint: keys.has("ShiftLeft") || keys.has("ShiftRight"),
-        jump: jumpQueued,
+        forward: playing ? (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0) : 0,
+        right: playing ? (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) : 0,
+        sprint: playing && (keys.has("ShiftLeft") || keys.has("ShiftRight")),
+        jump: playing && jumpQueued,
       };
-      jumpQueued = false;
-      // Rifle up does NOT move the camera: F raises the gun and keeps the chase
-      // view, right mouse is what pulls the view over the shoulder.
-      const rifleUp = aiming || forceAim || forceHold || keys.has("KeyF");
-      if (player.setAim) player.setAim(aiming || forceAim);
+      if (playing) jumpQueued = false;
+      const rifleUp = playing && (aiming || forceAim || forceHold || keys.has("KeyF"));
+      if (player.setAim) player.setAim(playing && (aiming || forceAim));
       player.update(dt, cmd);
-      // S plays the locomotion clips in reverse: the feet step backwards.
       const back = cmd.forward < 0 && cmd.right === 0;
-      // F holds the rifle up; without it the arms use the locomotion clips.
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
-      if (weapon) weapon.update(dt, rifleUp, aiming || forceAim);
+      if (weapon) weapon.update(dt, rifleUp, playing && (aiming || forceAim));
       if (speedEl) speedEl.textContent = player.state.speed.toFixed(1);
       if (stateEl) stateEl.textContent = player.state.state;
       if (camEl && player.camMode !== camShown) {
