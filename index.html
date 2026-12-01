@@ -54,9 +54,76 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
+  <link rel="stylesheet" href="css/menu.css?v=1">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
+<div id="sp-loading" class="sp-screen">
+  <div class="sp-load-brand">SHATTER <span>POINT</span></div>
+  <div class="sp-load-sub">SHATTERED VIOLET GAMES</div>
+  <div class="sp-load-bottom">
+    <div class="sp-load-line"><span id="sp-load-status">INITIALISING SYSTEMS</span><span id="sp-load-percent">0%</span></div>
+    <div class="sp-track"><div id="sp-load-fill"></div></div>
+    <p>PREPARING THE BATTLEFIELD</p>
+  </div>
+</div>
+<div id="sp-lobby" class="sp-screen" hidden>
+  <header class="sp-header">
+    <div class="sp-logo">SHATTER<span>POINT</span></div>
+    <nav class="sp-nav">
+      <button class="is-active" data-tab="play">PLAY</button>
+      <button data-tab="locker">LOCKER</button>
+      <button data-tab="store">STORE</button>
+      <button data-tab="quests">QUESTS</button>
+    </nav>
+    <div class="sp-account"><span class="sp-avatar">P</span><span><b>PLAYER ONE</b><small>LEVEL 01 · RECRUIT</small></span></div>
+  </header>
+  <section class="sp-home sp-page is-active" data-page="play">
+    <div class="sp-copy">
+      <div class="sp-kicker">SEASON 01 / THE FRACTURE</div>
+      <h1>DROP IN.<br><span>STAND OUT.</span></h1>
+      <p>The battlefield is waiting. Gear up, build your squad and fight for control. Only the strongest make it out.</p>
+      <div class="sp-actions"><button id="sp-start" class="sp-primary" disabled>LOADING GAME...</button><button id="sp-modes" class="sp-secondary">GAME MODES</button></div>
+      <div class="sp-footnote">A SHATTERED VIOLET GAMES PRODUCTION</div>
+    </div>
+    <div class="sp-operator-caption"><small>OPERATOR // 001</small><strong>READY FOR DEPLOYMENT</strong></div>
+    <div class="sp-party">
+      <div class="sp-party-title">YOUR SQUAD <span>01 / 04</span></div>
+      <div class="sp-party-slot"><b>01</b><span>PLAYER ONE<small>PARTY LEADER</small></span><i>READY</i></div>
+      <div class="sp-party-slot empty"><b>02</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
+      <div class="sp-party-slot empty"><b>03</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
+      <div class="sp-party-slot empty"><b>04</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
+    </div>
+  </section>
+  <section class="sp-page sp-subpage" data-page="modes">
+    <div class="sp-page-title"><small>SELECT YOUR EXPERIENCE</small><h2>GAME MODES</h2></div>
+    <div class="sp-mode-list">
+      <button class="sp-mode" data-mode="Battle Royale"><small>01 / LAST PLAYER STANDING</small><b>BATTLE ROYALE</b><span>Drop in. Scavenge. Survive.</span><i>SELECT →</i></button>
+      <button class="sp-mode" data-mode="Squads"><small>02 / TEAM PLAY</small><b>SQUADS</b><span>Fight together. Make it out together.</span><i>SELECT →</i></button>
+      <button class="sp-mode" data-mode="Arena"><small>03 / COMPETITIVE</small><b>ARENA</b><span>Pure combat. Prove your skill.</span><i>SELECT →</i></button>
+    </div>
+    <button class="sp-back">← BACK</button>
+  </section>
+  <section class="sp-page sp-subpage" data-page="locker">
+    <div class="sp-page-title"><small>PLAYER CUSTOMISATION</small><h2>LOCKER</h2></div>
+    <div class="sp-feature-list"><div><small>01 / CHARACTER</small><b>OPERATORS</b><p>Choose your fighter and customise your appearance.</p></div><div><small>02 / EQUIPMENT</small><b>WEAPONS</b><p>Manage your weapon loadout and appearance.</p></div><div><small>03 / PERSONAL</small><b>EMOTES & BANNERS</b><p>Make your identity yours.</p></div></div>
+    <button class="sp-back">← BACK</button>
+  </section>
+  <section class="sp-page sp-subpage" data-page="store">
+    <div class="sp-page-title"><small>ROTATING COLLECTION</small><h2>ITEM STORE</h2></div>
+    <div class="sp-feature-list"><div><small>FEATURED COLLECTION</small><b>THE FRACTURE</b><p>Seasonal cosmetics and operator styles.</p></div><div><small>WEAPON COLLECTION</small><b>VIOLET STRIKE</b><p>Distinctive finishes for your equipment.</p></div><div><small>COMING SOON</small><b>NEW ARRIVALS</b><p>More items will appear here.</p></div></div>
+    <button class="sp-back">← BACK</button>
+  </section>
+  <section class="sp-page sp-subpage" data-page="quests">
+    <div class="sp-page-title"><small>PROGRESSION</small><h2>CHALLENGES</h2></div>
+    <div class="sp-feature-list"><div><small>DAILY / 500 XP</small><b>SHARP SHOOTER</b><p>Get five eliminations in any mode.</p></div><div><small>DAILY / 750 XP</small><b>ON THE MOVE</b><p>Travel 2,000 metres in a match.</p></div><div><small>WEEKLY / 1,000 XP</small><b>VICTORY CALL</b><p>Win a Battle Royale match.</p></div></div>
+    <button class="sp-back">← BACK</button>
+  </section>
+  <footer class="sp-footer"><div class="sp-level"><b>01</b><span>PLAYER ONE<small>0 / 10,000 XP</small><i><em></em></i></span></div><div class="sp-footer-challenge"><small>DAILY OBJECTIVE</small><b>FIRST DEPLOYMENT</b></div><div class="sp-season"><small>CURRENT SEASON</small><b>THE FRACTURE</b></div></footer>
+</div>
+<div id="sp-pause" class="sp-screen" hidden>
+  <div class="sp-pause-box"><small>SHATTER POINT</small><h2>PAUSED</h2><button id="sp-resume" class="sp-primary">RETURN TO GAME</button><button id="sp-main-menu" class="sp-secondary">MAIN MENU</button></div>
+</div>
 <div id="hud">
   <h1>ARENA <b>TEST</b></h1>
   <div class="meta">
@@ -90,6 +157,7 @@
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=1"></script>
 <script src="js/weapon.js?v=7"></script>
-<script src="js/main.js?v=79"></script>
+<script src="js/main.js?v=80"></script>
+<script src="js/menu.js?v=1"></script>
 </body>
 </html>
