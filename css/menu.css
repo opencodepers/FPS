@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700;800;900&family=Inter:wght@400;500;600;700;800&display=swap");
 /* SHATTER POINT lobby interface */
 :root{--sp-bg:#111116;--sp-panel:#19191f;--sp-line:#373640;--sp-white:#f3f1f5;--sp-muted:#96939f;--sp-violet:#a77aff;--sp-orange:#ffad52}
 #sp-loading,#sp-lobby,#sp-pause{position:fixed;inset:0;z-index:15;font-family:Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif;color:var(--sp-white)}
