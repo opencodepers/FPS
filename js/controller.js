@@ -276,7 +276,7 @@
     const canvas = scene.getEngine().getRenderingCanvas();
     if (canvas && typeof canvas.addEventListener === "function") {
       canvas.addEventListener("click", () => {
-        if (document.pointerLockElement !== canvas) canvas.requestPointerLock();
+        if (window.__spGameStarted && document.pointerLockElement !== canvas) canvas.requestPointerLock();
       });
       document.addEventListener("mousemove", (e) => {
         if (document.pointerLockElement !== canvas) return;
