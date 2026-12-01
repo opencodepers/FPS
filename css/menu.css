@@ -92,3 +92,7 @@
  .sp-footer{height:72px;min-height:72px;padding:0 4%}.sp-footer-challenge{display:none}.sp-level{min-width:0;width:65%}.sp-season b{font-size:17px}
  .sp-mode-list,.sp-feature-list{grid-template-columns:1fr}.sp-mode{min-height:140px}.sp-mode b{margin-top:30px}.sp-subpage{padding:8% 5%}
 }
+
+/* Keep the test HUD out of the lobby; restore it when the match begins. */
+body:not(.sp-playing) #hud, body:not(.sp-playing) #crosshair, body:not(.sp-playing) #hitmark, body:not(.sp-playing) #toast, body:not(.sp-playing) #gunhint, body:not(.sp-playing) #hint, body:not(.sp-playing) #status{display:none!important}
+.sp-mode.selected{border-color:var(--sp-violet);background:#211d2b}
