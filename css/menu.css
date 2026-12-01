@@ -141,3 +141,16 @@ body:not(.sp-playing) #hud, body:not(.sp-playing) #crosshair, body:not(.sp-playi
  .sp-operator-caption{display:none}.sp-footer{height:65px;min-height:65px}.sp-footer-challenge{display:none}
  .sp-mode-list,.sp-feature-list{grid-template-columns:1fr}
 }
+
+/* Clean Fortnite-style top navigation: brand left, tabs centred, account right */
+.sp-header{position:relative;display:flex;justify-content:space-between;padding:0 34px;background:rgba(12,13,18,.88);border-bottom:1px solid rgba(255,255,255,.12)}
+.sp-logo{z-index:2;font-size:27px;letter-spacing:-.7px}
+.sp-nav{position:absolute;left:50%;top:0;transform:translateX(-50%);height:100%;display:flex;align-items:stretch;gap:8px;margin:0}
+.sp-nav button{min-width:82px;padding:0 17px;font-size:10px;letter-spacing:1.5px;color:#aaa8b2}
+.sp-nav button.is-active{color:#fff}
+.sp-nav button.is-active:after{left:17px;right:17px;height:2px;background:#b58aff}
+.sp-account{z-index:2;margin-left:auto;padding-left:18px;border-left:1px solid rgba(255,255,255,.12)}
+.sp-avatar{width:32px;height:32px;background:#292630;color:#d7c6ff;border:1px solid #65517f;font-size:19px}
+@media(max-width:760px){
+ .sp-header{padding:0 12px}.sp-logo{font-size:20px}.sp-nav{position:static;transform:none;margin-left:auto;gap:0}.sp-nav button{min-width:0;padding:0 8px;font-size:8px}.sp-account{display:none}
+}
