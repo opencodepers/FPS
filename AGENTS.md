@@ -43,15 +43,15 @@ duplicate or reword the skills.
 - Shield/Shard mode: rules live in `js/shields.js` (pure, no Babylon, no DOM);
   bots + HUD in `js/battle.js`. Verify with `node tools/test-shards.cjs`
   (29 checks).
-- Multiplayer (opt-in): the lobby lists open rooms from `GET /rooms` (a full
-  room is never listed) and PLAY joins the selected one; `?mp=<room>` also joins
-  directly. Without a room, or on `file://`, `js/net.js` returns a stub and the
-  game is single player. `server.mjs` serves one dependency-free WebSocket relay
-  at `/ws?room=<code>` (~15 Hz snapshots, `node:crypto` handshake, hand-rolled
-  frames). It is a relay, not an authority: damage is decided on both clients by
-  the same `js/shields.js` rules, and the victim applies the damage it receives.
-  Bots fill the seats no human occupies (`battle.setHumans`). Verify with
-  `node tools/test-net.cjs` (14 checks).
+- Multiplayer runs on **Supabase Realtime**, not a game server: no Node process,
+  no tables. `js/net.js` creates one client from `js/config.js` (project URL +
+  anon key, public by design), uses presence on `shatter-lobby` for the room list
+  and a `sh-<room>` channel per room for `state`/`hit` broadcasts at 15 Hz. A full
+  room (>= 8 presence entries) is not listed and a 9th joiner is dropped. Teams
+  are a stable hash of the client id, so they never flip when someone joins. The
+  anon key belongs in the repo; the service_role key never does. Bots fill the
+  seats no human occupies (`battle.setHumans`). No relay and no `test-net.cjs`
+  any more; `server.mjs` is only a static dev server.
 - Remote operators: `js/net.js` loads `game-ready/character_rifle.glb` once as an
   asset container and clones it per player (materials shared). Clip names must be
   matched exactly (`Idle_Loop`, `Aim_Run_Loop`): the GLB also ships

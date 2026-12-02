@@ -1,26 +1,30 @@
-// Multiplayer: joins a WebSocket room, shows the other operators as real
-// skinned characters cloned from the same GLB the player loads, and relays hits
-// between them.
+// Multiplayer over Supabase Realtime: no game server, no tables.
 //
-// Offline, or over file://, it returns a stub and the game behaves exactly as
-// before. Rooms are joined on demand (lobby server list or ?mp=<room>); the
-// relay is ~15 Hz snapshots and the avatars are eased toward them.
+// Each room is a Realtime channel. Presence carries who is in which room (that is
+// the lobby's server list), broadcast carries positions at ~15 Hz and the hits
+// between players. Avatars are real operators cloned from the same GLB the player
+// loads, and stay exactly as they were when this ran on a WebSocket relay.
+//
+// Offline, over file://, or without js/config.js it returns a stub and the game
+// behaves as a single-player range.
 (() => {
   "use strict";
   const S = window.Shards;
   const TEAM_HEX = ["#4fc3ff", "#ff6a5a"];
   const CHARACTER = "game-ready/character_rifle.glb?v=11";
-  const SEND_EVERY = 0.066;    // 15 Hz, matches the server tick
-  const SMOOTH = 14;           // easing toward the last snapshot
-  const RETRY = 2.5;
+  const SEND_EVERY = 0.066;    // 15 Hz
+  const SMOOTH = 14;           // easing toward the last broadcast
   const MOVING = 0.035;        // metres per frame before the run clip is used
+  const MAX_PLAYERS = 8;
+  const LOBBY = "shatter-lobby";
   const STUB = {
     update() {},
     remoteOf: () => null,
     sendHit() {},
     join() {},
     leave() {},
-    state: () => ({ connected: false, room: null, online: 0 }),
+    list: () => [],
+    state: () => ({ connected: false, room: null, online: 0, transport: null }),
   };
 
   function param(key) {
@@ -30,19 +34,37 @@
 
   const clean = (room) => String(room || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
 
+  // Stable per session: teams must not flip when somebody else joins.
+  function newId() {
+    if (window.crypto && crypto.randomUUID) return crypto.randomUUID().replace(/-/g, "").slice(0, 16);
+    return (Date.now().toString(36) + Math.random().toString(36).slice(2)).slice(0, 16);
+  }
+
+  function teamOf(id) {
+    let h = 0;
+    for (let i = 0; i < id.length; i++) h = (h * 31 + id.charCodeAt(i)) % 997;
+    return h % 2;
+  }
+
   function create(scene, opts) {
     const player = opts.player;
     const battle = opts.battle;
-    // file:// has no server to talk to and the game must keep working there.
-    if (location.protocol === "file:" || typeof WebSocket === "undefined") return STUB;
+    const cfg = window.SHATTER_NET;
+    const lib = window.supabase;
+    if (!cfg || !cfg.url || !cfg.anonKey || !lib || !lib.createClient || location.protocol === "file:") {
+      return STUB;
+    }
 
+    const client = lib.createClient(cfg.url, cfg.anonKey, { realtime: { params: { eventsPerSecond: 30 } } });
+    const myId = newId();
+    const myName = (param("name") || "OPERATOR").slice(0, 14);
+    const myTeam = teamOf(myId);
     const el = document.getElementById("mp-status");
     const remotes = new Map();
-    let sock = null;
-    let room = clean(param("mp")) || null;   // ?mp= auto-joins on load
-    let myId = null;
-    let myTeam = 0;
-    let retryIn = 0;
+    let room = clean(param("mp")) || null;
+    let lobby = null;
+    let channel = null;
+    let online = 0;
     let sendIn = 0;
 
     // ---- shared character asset -------------------------------------------
@@ -103,8 +125,7 @@
       return plane;
     }
 
-    // Team ring at the feet: the only coloured marker left, now that the body is
-    // a real operator. One unlit disc, no lights involved.
+    // Team ring at the feet: one unlit disc, no lights involved.
     function teamRing(p, team) {
       const mat = new BABYLON.StandardMaterial("mpRing" + p.id, scene);
       mat.emissiveColor = BABYLON.Color3.FromHexString(TEAM_HEX[team] || TEAM_HEX[0]);
@@ -131,8 +152,7 @@
       if (!want.isPlaying) want.start(true);
     }
 
-    function addAvatar(p) {
-      const team = p.team === myTeam ? 0 : 1;
+    function addAvatar(p, team) {
       const root = new BABYLON.TransformNode("mp" + p.id, scene);
       root.rotationQuaternion = BABYLON.Quaternion.Identity();
       root.position.set(p.p[0], p.p[1], p.p[2]);
@@ -186,8 +206,8 @@
         }
         remote.groups = inst.animationGroups || [];
         for (const g of remote.groups) g.stop();
-        // Exact clip names: the GLB also ships Crouch_Idle_Loop and a T-pose,
-        // and a loose /Idle_Loop/ match put every remote on his knees.
+        // Exact clip names: the GLB also ships Crouch_Idle_Loop and a T-pose, and
+        // a loose /Idle_Loop/ match put every remote on his knees.
         const prefix = "mp" + remote.id + "_";
         const clip = (name) => remote.groups.find((g) => g.name === prefix + name) || null;
         remote.idle = clip("Idle_Loop") || remote.groups.find((g) => /_Idle_Loop$/i.test(g.name) && !/Crouch/i.test(g.name)) || null;
@@ -208,135 +228,161 @@
       remotes.delete(remote.id);
     }
 
+    function refreshSeats() {
+      let mates = 0;
+      let enemies = 0;
+      for (const remote of remotes.values()) {
+        if (remote.team === 0) mates++;
+        else enemies++;
+      }
+      if (battle.setHumans) battle.setHumans(mates, enemies);
+    }
+
     function paint() {
       if (!el) return;
-      const n = remotes.size + (myId ? 1 : 0);
-      const text = myId ? "ROOM " + room.toUpperCase() + " · " + n + " ONLINE" : "CONNECTING · " + (room || "").toUpperCase();
+      const text = channel
+        ? "ROOM " + room.toUpperCase() + " · " + Math.max(online, remotes.size + 1) + " ONLINE"
+        : room
+          ? "CONNECTING · " + room.toUpperCase()
+          : "ONLINE · LOOKING FOR A ROOM";
       if (el.textContent !== text) el.textContent = text;
       el.classList.toggle("on", true);
     }
 
-    // ---- protocol ----------------------------------------------------------
-    function sendState() {
-      if (!sock || sock.readyState !== 1 || !room) return;
-      const pos = player.state.pos;
-      const own = battle.local ? battle.local() : { shield: 0, hp: 0, core: "aegis", down: 0 };
-      sock.send(JSON.stringify({
-        t: "s",
-        p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)],
-        y: +player.state.facing.toFixed(3),
-        s: own.shield,
-        h: own.hp,
-        d: own.down,
-        k: own.core,
-      }));
+    // ---- presence: who is where (this is the room list) --------------------
+    function connectLobby() {
+      if (lobby) return;
+      lobby = client.channel(LOBBY, { config: { presence: { key: myId } } });
+      lobby.subscribe((status) => {
+        if (status === "SUBSCRIBED") lobby.track({ room: room || "", name: myName });
+      });
     }
 
-    function sendHit(id, dmg, bypass) {
-      if (!sock || sock.readyState !== 1) return;
-      sock.send(JSON.stringify({ t: "hit", to: id, dmg: Math.round(dmg), by: bypass ? 1 : 0 }));
-    }
-
-    function sync(list) {
-      const playing = !!window.__spGameStarted;
-      const seen = new Set();
-      let mates = 0;
-      let enemies = 0;
-      for (const p of list || []) {
-        if (!p || !Array.isArray(p.p)) continue;
-        if (p.id === myId) continue;
-        seen.add(p.id);
-        const remote = remotes.get(p.id) || addAvatar(p);
-        const team = p.team === myTeam ? 0 : 1;
-        remote.team = team;
-        if (team === 0) mates++;
-        else enemies++;
-
-        remote.want.set(p.p[0], p.p[1], p.p[2]);
-        remote.wantYaw = p.y || 0;
-        if (remote.fighter) {
-          // The owner is authoritative: adopt its numbers, then the next shot of
-          // ours is judged against the real shield.
-          remote.fighter.shield = p.s;
-          remote.fighter.hp = p.h;
+    function list() {
+      if (!lobby) return [];
+      const state = lobby.presenceState() || {};
+      const counts = new Map();
+      for (const key of Object.keys(state)) {
+        for (const meta of state[key] || []) {
+          const code = clean(meta && meta.room);
+          if (!code) continue;
+          counts.set(code, (counts.get(code) || 0) + 1);
         }
-        const show = playing && !p.d;
-        if (remote.root.isEnabled() !== show) remote.root.setEnabled(show);
       }
-      for (const remote of [...remotes.values()]) if (!seen.has(remote.id)) kill(remote);
+      const rooms = [];
+      for (const [code, players] of counts) {
+        if (players >= MAX_PLAYERS) continue;   // full rooms are not offered
+        rooms.push({ code, players, max: MAX_PLAYERS });
+      }
+      rooms.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
+      return rooms;
+    }
 
-      // Bots only fill the seats humans are not using.
-      if (battle.setHumans) battle.setHumans(mates, enemies);
+    // ---- room channel ------------------------------------------------------
+    function leaveRoom() {
+      if (channel) {
+        const old = channel;
+        channel = null;
+        old.unsubscribe();
+      }
+      for (const remote of [...remotes.values()]) kill(remote);
+      online = 0;
+      refreshSeats();
       paint();
     }
 
-    function onMessage(ev) {
-      let m;
-      try {
-        m = JSON.parse(ev.data);
-      } catch {
-        return;
+    function onState(p) {
+      if (!p || p.id === myId || !Array.isArray(p.p)) return;
+      const team = p.team === myTeam ? 0 : 1;
+      const remote = remotes.get(p.id) || addAvatar(p, team);
+      remote.team = team;
+      remote.want.set(p.p[0], p.p[1], p.p[2]);
+      remote.wantYaw = p.y || 0;
+      if (remote.fighter) {
+        // The owner is authoritative: adopt its numbers, then our next shot is
+        // judged against the real shield.
+        remote.fighter.shield = p.s;
+        remote.fighter.hp = p.h;
       }
-      if (!m) return;
-      if (m.t === "you") {
-        myId = m.id;
-        myTeam = m.team;
-        paint();
-      } else if (m.t === "snap") {
-        sync(m.p);
-      } else if (m.t === "hit" && battle.hurtFromNet) {
-        if (window.__spGameStarted) battle.hurtFromNet(m.dmg, !!m.by);
-      }
-    }
-
-    function connect() {
-      if (!room || (sock && sock.readyState <= 1)) return;
-      try {
-        sock = new WebSocket((location.protocol === "https:" ? "wss://" : "ws://") + location.host +
-          "/ws?room=" + encodeURIComponent(room) + "&name=" + encodeURIComponent((param("name") || "OPERATOR").slice(0, 14)));
-      } catch {
-        sock = null;
-        return;
-      }
-      sock.onmessage = onMessage;
-      sock.onerror = () => {};
-      sock.onclose = () => {
-        sock = null;
-        myId = null;
-        for (const remote of [...remotes.values()]) kill(remote);
-        if (battle.setHumans) battle.setHumans(0, 0);
-        paint();
-      };
+      const show = !!window.__spGameStarted && !p.d;
+      if (remote.root.isEnabled() !== show) remote.root.setEnabled(show);
     }
 
     function join(next) {
       const code = clean(next);
       if (!code) return;
-      if (code === room && sock) return;
+      connectLobby();
+      if (code === room && channel) return;
+      leaveRoom();
       room = code;
-      if (sock) {
-        const old = sock;
-        sock = null;
-        old.onclose = null;
-        old.close();
-      }
-      myId = null;
-      retryIn = 0;
-      connect();
+      channel = client.channel("sh-" + room, {
+        config: { broadcast: { self: false }, presence: { key: myId } },
+      });
+      channel.on("broadcast", { event: "state" }, ({ payload }) => onState(payload));
+      channel.on("broadcast", { event: "hit" }, ({ payload }) => {
+        if (!payload || payload.to !== myId || !battle.hurtFromNet) return;
+        if (window.__spGameStarted) battle.hurtFromNet(payload.dmg, !!payload.by);
+      });
+      channel.on("presence", { event: "sync" }, () => {
+        const state = channel ? channel.presenceState() || {} : {};
+        const keys = Object.keys(state);
+        online = keys.length;
+        if (online > MAX_PLAYERS) {
+          leave();
+          return;
+        }
+        for (const remote of [...remotes.values()]) {
+          if (!keys.includes(String(remote.id))) kill(remote);
+        }
+        refreshSeats();
+        paint();
+      });
+      channel.subscribe((status) => {
+        if (status === "SUBSCRIBED") {
+          channel.track({ name: myName });
+          refreshSeats();
+          paint();
+        }
+      });
+      if (lobby) lobby.track({ room, name: myName });
+      paint();
     }
 
     function leave() {
+      leaveRoom();
       room = null;
-      if (sock) {
-        const old = sock;
-        sock = null;
-        old.onclose = null;
-        old.close();
-      }
-      myId = null;
-      for (const remote of [...remotes.values()]) kill(remote);
-      if (battle.setHumans) battle.setHumans(0, 0);
+      if (lobby) lobby.track({ room: "", name: myName });
       if (el) el.classList.remove("on");
+    }
+
+    function sendState() {
+      if (!channel) return;
+      const pos = player.state.pos;
+      const own = battle.local ? battle.local() : { shield: 0, hp: 0, core: "aegis", down: 0 };
+      channel.send({
+        type: "broadcast",
+        event: "state",
+        payload: {
+          id: myId,
+          team: myTeam,
+          n: myName,
+          k: own.core,
+          p: [+pos.x.toFixed(2), +pos.y.toFixed(2), +pos.z.toFixed(2)],
+          y: +player.state.facing.toFixed(3),
+          s: own.shield,
+          h: own.hp,
+          d: own.down,
+        },
+      });
+    }
+
+    function sendHit(id, dmg, bypass) {
+      if (!channel) return;
+      channel.send({
+        type: "broadcast",
+        event: "hit",
+        payload: { to: id, dmg: Math.round(dmg), by: bypass ? 1 : 0 },
+      });
     }
 
     function remoteOf(mesh) {
@@ -345,14 +391,7 @@
     }
 
     function update(dt) {
-      if (!sock && room) {
-        retryIn -= dt;
-        if (retryIn <= 0) {
-          retryIn = RETRY;
-          connect();
-        }
-      }
-      if (sock && sock.readyState === 1 && window.__spGameStarted) {
+      if (channel && window.__spGameStarted) {
         sendIn -= dt;
         if (sendIn <= 0) {
           sendIn = SEND_EVERY;
@@ -377,13 +416,25 @@
       }
     }
 
+    connectLobby();
+    if (room) join(room);
+
     return {
       update,
       join,
       leave,
+      list,
       remoteOf,
       sendHit,
-      state: () => ({ connected: !!myId, room, online: remotes.size + (myId ? 1 : 0), team: myTeam }),
+      state: () => ({
+        id: myId,
+        connected: !!channel,
+        room: room || null,
+        online,
+        team: myTeam,
+        transport: "supabase",
+        players: remotes.size,
+      }),
     };
   }
 

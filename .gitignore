@@ -4,3 +4,6 @@ shots/
 .env
 .env.*
 *.blend1
+
+# Supabase CLI scratch state
+supabase/.temp/

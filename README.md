@@ -197,34 +197,33 @@ Open the game with a room name and the same room on a second machine — up to
 eight operators, split across the two teams by arrival order:
 
 ```
-http://localhost:5173/?mp=main               # yourself
-http://localhost:5173/?mp=main&name=BRAVO    # anyone else, any machine
+https://opencodepers.github.io/FPS/?mp=main               # yourself
+https://opencodepers.github.io/FPS/?mp=main&name=BRAVO    # anyone else
 ```
 
-The lobby lists the open rooms it can see (`GET /rooms`, one row per room with
-the player count); a room that is already full is never listed, so PLAY cannot
-offer a seat that does not exist. PLAY joins the selected room and bots fill the
-seats no human takes. Without a room (and always over `file://`) nothing
-connects: the game is the single-player aim range with bots, exactly as before.
+There is no game server. Multiplayer runs on **Supabase Realtime**: a room is a
+channel, presence says who is in which room (that is the lobby's server list, so
+a full room simply stops being offered), broadcast carries each player's
+position, facing, shield and health at 15 Hz, and hits ride the same channel.
+PLAY joins the room selected in the list and bots fill the seats no human takes.
+Without a room (and always over `file://`) nothing connects: the game is the
+single-player aim range with bots, exactly as before. `js/config.js` holds the
+project URL and the anon key; the anon key is public by design, the service_role
+key must never appear in this repo.
 
 Remote players are real operators, not placeholders: `js/net.js` loads the same
 character GLB once as an asset container and clones it per player (shared
 materials and textures), playing `Idle_Loop` while still and `Aim_Run_Loop`
 while moving, with a team-coloured ring at the feet and a nameplate.
 
-`server.mjs` serves the page and the relay from the same port, so there is one
-process to run and nothing to install. The relay is ~150 lines of `node:http`
-plus hand-rolled WebSocket frames: a room is a set of connections, every client
-reports position, facing, shield and health at 15 Hz, and snapshots go back to
-the room. Damage is not adjudicated on the server — both ends run the same
-`js/shields.js` rules and the victim applies the damage it is sent — which keeps
-the host cheap but trusts the clients; that is the trade for a free tier.
+Nothing is adjudicated by a server: both ends run the same `js/shields.js` rules
+and the victim applies the damage it is sent, which keeps the whole thing inside
+Supabase's free tier but trusts the clients.
 
-Deploy on any free Node web tier (Render's free web service, Fly, Railway):
-start command `node server.mjs`, it binds `PORT` from the environment, and
-WebSockets work because the same listener handles the upgrade. Free instances
-generally sleep after a period of inactivity, so the first join after a quiet
-spell waits for a cold start.
+Hosting is static, so GitHub Pages is enough: `.github/workflows/pages.yml`
+publishes the repo root on every push to `main` (`.nojekyll` keeps the asset
+folders intact). `node server.mjs` is still there for local work and serves the
+same files, but multiplayer does not use it.
 
 ## Carry and fling
 

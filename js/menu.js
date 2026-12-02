@@ -67,13 +67,15 @@
 
   function refreshRooms() {
     if (location.protocol === "file:") return;
-    fetch("rooms", { cache: "no-store" })
-      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("rooms"))))
-      .then(paintRooms)
-      .catch(() => paintRooms(null));
+    const net = window.__net;
+    if (!net || !net.list || !net.state || net.state().transport !== "supabase") {
+      paintRooms(null);
+      return;
+    }
+    paintRooms(net.list());
   }
   refreshRooms();
-  setInterval(() => { if (!lobby.hidden) refreshRooms(); }, 5000);
+  setInterval(() => { if (!lobby.hidden) refreshRooms(); }, 3000);
 
   // ---- Shield core pick -----------------------------------------------------
   // Each card is tinted with its core colour and the stat block reads straight
