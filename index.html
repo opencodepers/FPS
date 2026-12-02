@@ -55,7 +55,7 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=2">
+  <link rel="stylesheet" href="css/menu.css?v=3">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -114,9 +114,10 @@
     <div class="sp-deploy">
       <small>STANDARD PLAYLIST</small>
       <strong>SHATTER<br>SLING</strong>
-      <span>3 V 3 · SHIELD CORES · LOCAL</span>
+      <span>3 V 3 · SHIELD CORES · ONLINE</span>
+      <div class="sp-rooms" id="sp-rooms" hidden></div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
-      <div class="sp-play-note">MATCHMAKING REGION <b>AUTO (EU)</b></div>
+      <div class="sp-play-note" id="sp-room-note">PLAYING ON <b>MAIN</b></div>
     </div>
   </section>
 
@@ -179,7 +180,7 @@
   <div class="meta"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
   <div class="keys">
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> WALK &middot; <kbd>SHIFT</kbd> SPRINT<br>
-    <kbd>SPACE</kbd> JUMP &middot; <kbd>R</kbd> RESET &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
+    <kbd>SPACE</kbd> JUMP &middot; <kbd>T</kbd> RESET &middot; <kbd>R</kbd> CARRY / THROW &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
     <kbd>F</kbd> + <kbd>LMB</kbd> SHOOT &middot; <kbd>Q</kbd> SHARD SHOT<br>
     MOUSE LOOK &middot; <kbd>ESC</kbd> RELEASE
   </div>
@@ -199,6 +200,7 @@
 <div id="hitmark"></div>
 <div id="toast"></div>
 <div id="gunhint">HOLD F TO RAISE THE RIFLE &middot; LEFT CLICK SHOOTS</div>
+<div id="mp-status"></div>
 <div id="hint" class="hidden">CLICK TO LOOK</div>
 <div id="status">LOADING ARENA&hellip;</div>
 
@@ -213,8 +215,10 @@
 <script src="js/shields.js?v=1"></script>
 <script src="js/battle.js?v=2"></script>
 <script src="js/showcase.js?v=1"></script>
+<script src="js/net.js?v=2"></script>
 <script src="js/weapon.js?v=8"></script>
-<script src="js/main.js?v=82"></script>
-<script src="js/menu.js?v=2"></script>
+<script src="js/grab.js?v=1"></script>
+<script src="js/main.js?v=84"></script>
+<script src="js/menu.js?v=3"></script>
 </body>
 </html>

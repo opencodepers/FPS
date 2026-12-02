@@ -137,6 +137,28 @@
     for (let i = 0; i < TEAM_SIZE - 1; i++) buildBot(i, TEAM_A, coreKeys[(i + 1) % coreKeys.length]);
     for (let i = 0; i < TEAM_SIZE; i++) buildBot(10 + i, TEAM_B, coreKeys[(i + 2) % coreKeys.length]);
 
+    // Fillers: in a networked room the bots step aside for real operators, so
+    // each team keeps TEAM_SIZE seats whether they are human or not. The local
+    // player always occupies one on team A, hence the +1 there.
+    const humanFill = [0, 0];
+    function setHumans(mates, enemies) {
+      humanFill[TEAM_A] = Math.max(0, mates | 0);
+      humanFill[TEAM_B] = Math.max(0, enemies | 0);
+      const squad = [[], []];
+      for (const bot of bots) squad[bot.team].push(bot);
+      for (const bot of bots) {
+        const slot = squad[bot.team].indexOf(bot);
+        const seats = TEAM_SIZE - humanFill[bot.team] - (bot.team === TEAM_A ? 1 : 0);
+        const keep = slot < Math.max(0, seats);
+        if (keep === !bot.benched) continue;
+        bot.benched = !keep;
+        bot.alive = keep;
+        bot.respawn = 0;
+        bot.root.setEnabled(keep);
+        if (keep) bot.pos.copyFrom(spawnPoint(bot.team, slot));
+      }
+    }
+
     // ---- shard halo on the player ----------------------------------------
     const haloMat = material(scene, "bhHaloMat", "#000000", "#b58aff", null);
     const halo = BABYLON.MeshBuilder.CreatePolyhedron("bhHalo", { type: 1, size: 0.18 }, scene);
@@ -260,6 +282,64 @@
       paintHud();
     }
 
+    // ---- other humans -----------------------------------------------------
+    // A remote operator is a mirror of its owner's fighter: the snapshot keeps
+    // the shield/hp current, and the same rules (js/shields.js) score our hit
+    // locally. The victim applies the relayed damage to its own fighter.
+    function playerHitRemote(remote, amount) {
+      if (!remote || !remote.fighter) return { miss: true };
+      if (remote.team === TEAM_A) return { friendly: true };
+      const out = S.damage(remote.fighter, amount, { direct: true });
+      if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
+      if (out.earned > 0) {
+        playerFighter.shards += out.earned;
+        showToast("SHARD +" + out.earned + " — Q TO SPEND");
+      }
+      if (out.killed) {
+        score[TEAM_A] += 1;
+        if (score[TEAM_A] >= SCORE_TO_WIN) endMatch(TEAM_A);
+        showToast("ENEMY OPERATOR SHATTERED");
+      }
+      if (window.__net) window.__net.sendHit(remote.id, amount, false);
+      paintHud();
+      return out;
+    }
+
+    function playerShardHitRemote(remote) {
+      if (!remote || !remote.fighter) {
+        S.spendShard(playerFighter);
+        paintHud();
+        return { miss: true };
+      }
+      if (remote.team === TEAM_A) return { friendly: true };
+      const dmg = S.spendShard(playerFighter);
+      if (!dmg) return { noShards: true };
+      const out = S.damage(remote.fighter, dmg, { bypass: true });
+      if (out.killed) {
+        score[TEAM_A] += 1;
+        if (score[TEAM_A] >= SCORE_TO_WIN) endMatch(TEAM_A);
+      }
+      if (window.__net) window.__net.sendHit(remote.id, dmg, true);
+      showToast("SHARD " + dmg + " — SHIELD IGNORED");
+      paintHud();
+      return out;
+    }
+
+    /** Damage relayed from another client, applied to the local fighter. */
+    function hurtFromNet(amount, bypass) {
+      if (playerDown > 0) return null;
+      const out = S.damage(playerFighter, amount, bypass ? { bypass: true } : { direct: true });
+      if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+      if (out.killed) {
+        playerDown = 1.6;
+        playerFighter = S.fighter(playerCoreKey);
+        if (player.reset) player.reset();
+        showToast("YOU WERE SHATTERED — REDEPLOYED");
+      }
+      paintHud();
+      return out;
+    }
+
     // ---- bot AI -----------------------------------------------------------
     function resolveCollision(p) {
       const r = 0.36;
@@ -298,6 +378,7 @@
     const tmp = new BABYLON.Vector3();
 
     function botThink(bot, dt) {
+      if (bot.benched) return;
       if (!bot.alive) {
         bot.respawn -= dt;
         if (bot.respawn <= 0) {
@@ -438,8 +519,22 @@
       return null;
     }
 
+    // Other humans are built by js/net.js and tagged on their root node.
+    function remoteOf(mesh) {
+      const online = window.__net;
+      if (!online || !online.remoteOf) return null;
+      return online.remoteOf(mesh);
+    }
+
     return {
-      update, botOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
+      update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
+      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans,
+      local: () => ({
+        shield: Math.round(playerFighter.shield),
+        hp: Math.round(playerFighter.hp),
+        core: playerCoreKey,
+        down: playerDown > 0 ? 1 : 0,
+      }),
       startMatch,
       state: () => ({
         started,

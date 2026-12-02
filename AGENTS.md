@@ -42,7 +42,24 @@ duplicate or reword the skills.
   spring arm overwrites it.
 - Shield/Shard mode: rules live in `js/shields.js` (pure, no Babylon, no DOM);
   bots + HUD in `js/battle.js`. Verify with `node tools/test-shards.cjs`
-  (29 checks). Local 3v3 only — there is no netcode and no server.
+  (29 checks).
+- Multiplayer (opt-in): the lobby lists open rooms from `GET /rooms` (a full
+  room is never listed) and PLAY joins the selected one; `?mp=<room>` also joins
+  directly. Without a room, or on `file://`, `js/net.js` returns a stub and the
+  game is single player. `server.mjs` serves one dependency-free WebSocket relay
+  at `/ws?room=<code>` (~15 Hz snapshots, `node:crypto` handshake, hand-rolled
+  frames). It is a relay, not an authority: damage is decided on both clients by
+  the same `js/shields.js` rules, and the victim applies the damage it receives.
+  Bots fill the seats no human occupies (`battle.setHumans`). Verify with
+  `node tools/test-net.cjs` (14 checks).
+- Remote operators: `js/net.js` loads `game-ready/character_rifle.glb` once as an
+  asset container and clones it per player (materials shared). Clip names must be
+  matched exactly (`Idle_Loop`, `Aim_Run_Loop`): the GLB also ships
+  `Crouch_Idle_Loop` and `A_TPose`, and a loose regex put every remote on his
+  knees. The server caches `.glb` for a day so the clone does not refetch 4.7 MB.
+- Carry/fling: `js/grab.js`, hold R. It moves the prop and the `arena.colliders`
+  entry for that mesh together, so grabbing never leaves an invisible wall. The
+  ground (`floor*`) is excluded. R used to be player reset; reset is now T.
 - Character: `game-ready/character_rifle.glb` is generated. Never hand-edit it;
   regenerate with
   `"/c/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/fit_rifle.py`

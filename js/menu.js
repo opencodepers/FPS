@@ -8,10 +8,72 @@
   const percent = document.getElementById("sp-load-percent");
   const fill = document.getElementById("sp-load-fill");
   const canvas = document.getElementById("renderCanvas");
+  const roomsEl = document.getElementById("sp-rooms");
+  const roomNote = document.getElementById("sp-room-note");
   let ready = false;
+  let selectedRoom = "main";
 
   window.__spGameStarted = false;
   window.__spCore = "aegis";
+  window.__spRoom = null;
+
+  // ---- Server list ----------------------------------------------------------
+  // Read from the relay itself (GET /rooms), which never lists a full room. The
+  // rows are built with textContent, so a hostile room name is just text.
+  function setNote(label, value) {
+    if (!roomNote) return;
+    roomNote.textContent = label;
+    const b = document.createElement("b");
+    b.textContent = value;
+    roomNote.append(b);
+  }
+
+  function paintRooms(list) {
+    if (!roomsEl) return;
+    if (!Array.isArray(list)) {
+      roomsEl.hidden = true;
+      setNote("SERVERS ", "OFFLINE · SOLO");
+      return;
+    }
+    const codes = list.map((r) => r.code);
+    if (!codes.includes(selectedRoom)) selectedRoom = codes[0] || "main";
+    window.__spRoom = selectedRoom;
+
+    roomsEl.hidden = false;
+    roomsEl.replaceChildren();
+    if (!list.length) {
+      const empty = document.createElement("div");
+      empty.className = "sp-room is-empty";
+      empty.textContent = "NO OPEN SERVERS — PLAY STARTS ONE";
+      roomsEl.append(empty);
+    }
+    for (const room of list) {
+      const row = document.createElement("button");
+      row.type = "button";
+      row.className = "sp-room" + (room.code === selectedRoom ? " is-active" : "");
+      const name = document.createElement("b");
+      name.textContent = String(room.code).toUpperCase();
+      const count = document.createElement("span");
+      count.textContent = room.players + " / " + room.max;
+      row.append(name, count);
+      row.addEventListener("click", () => {
+        selectedRoom = room.code;
+        paintRooms(list);
+      });
+      roomsEl.append(row);
+    }
+    setNote("PLAYING ON ", selectedRoom.toUpperCase());
+  }
+
+  function refreshRooms() {
+    if (location.protocol === "file:") return;
+    fetch("rooms", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error("rooms"))))
+      .then(paintRooms)
+      .catch(() => paintRooms(null));
+  }
+  refreshRooms();
+  setInterval(() => { if (!lobby.hidden) refreshRooms(); }, 5000);
 
   // ---- Shield core pick -----------------------------------------------------
   // Each card is tinted with its core colour and the stat block reads straight
@@ -75,10 +137,14 @@
     pause.hidden = true;
     lobby.hidden = false;
     showPage("play");
+    refreshRooms();
   }
 
   function beginGame() {
     if (!ready) return;
+    // Join the server picked in the lobby list (or "main" if the list is empty);
+    // bots fill whatever seats humans do not take.
+    if (window.__net && window.__net.join) window.__net.join(window.__spRoom || selectedRoom);
     window.__spGameStarted = true;
     document.body.classList.add("sp-playing");
     lobby.hidden = true;

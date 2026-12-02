@@ -251,10 +251,12 @@
       if (pick && pick.hit) {
         const n = (pick.getNormal(true) || BABYLON.Axis.Y).normalize();
         const bot = battle ? battle.botOf(pick.pickedMesh) : null;
-        if (bot) {
-          // A bot is a combatant, not scenery: the shield rules decide what the
-          // hit does, so no bullet hole is left on the body.
-          const res = battle.playerHit(bot, RIFLE_DAMAGE);
+        const remote = !bot && battle ? battle.remoteOf(pick.pickedMesh) : null;
+        if (bot || remote) {
+          // A combatant, not scenery: the shield rules decide what the hit does,
+          // so no bullet hole is left on the body. Remote players run the same
+          // rules and the relay carries the damage to their machine.
+          const res = bot ? battle.playerHit(bot, RIFLE_DAMAGE) : battle.playerHitRemote(remote, RIFLE_DAMAGE);
           if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
           else hits++;
           if (fx) fx.impactBurst(pick.pickedPoint, n);
@@ -295,14 +297,15 @@
       }
       const pick = scene.pickWithRay(ray, isPickable);
       const bot = pick && pick.hit ? battle.botOf(pick.pickedMesh) : null;
+      const remote = !bot && pick && pick.hit ? battle.remoteOf(pick.pickedMesh) : null;
       const to = pick && pick.hit ? pick.pickedPoint.clone() : ray.origin.add(ray.direction.scale(RANGE));
       if (fx) {
         fx.muzzleFlash(from, Math.random() * 6.283);
         fx.shotTracer(from, to);
       }
       shake = Math.min(shake + 0.09, 0.16);
-      if (bot) {
-        const res = battle.playerShardHit(bot);
+      if (bot || remote) {
+        const res = bot ? battle.playerShardHit(bot) : battle.playerShardHitRemote(remote);
         if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
         else if (fx) fx.impactBurst(pick.pickedPoint, (pick.getNormal(true) || BABYLON.Axis.Y).normalize());
       } else {

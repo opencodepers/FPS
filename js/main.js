@@ -113,7 +113,8 @@
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
     if (e.code === "Space" && !e.repeat) jumpQueued = true;
-    if (e.code === "KeyR" && window.__player) {
+    // R is carry/fling now (js/grab.js); reset moved to T.
+    if (e.code === "KeyT" && window.__player) {
       window.__player.reset();
       if (window.__weapon) window.__weapon.reset();
     }
@@ -127,6 +128,8 @@
   let footIK = null;
   let weapon = null;
   let battle = null;
+  let net = null;
+  let grab = null;
   let showcase = null;
   let gunMount = null;
   let gunLoaded = false;
@@ -404,6 +407,11 @@
     battle = window.createBattle(scene, camera, { player, arena });
     window.__battle = battle;
 
+    // Multiplayer is opt-in (?mp=room). Without the query string this returns a
+    // stub, so the offline build and file:// behave exactly as before.
+    net = window.createNet ? window.createNet(scene, { player, battle }) : null;
+    window.__net = net;
+
     // Lobby stage: hides the arena and puts the operator on a small unlit set
     // with a drifting hero camera and two rim lights. Hands the world back on
     // deploy, including the original light intensities.
@@ -415,6 +423,10 @@
     // bone's frame, so it tracks every pose.
     weapon = window.createWeapon(scene, { camera, player, skinned, statusEl, battle });
     window.__weapon = weapon;
+
+    // Carry and fling: hold R on a prop, release to throw it.
+    grab = window.createGrab ? window.createGrab(scene, camera, { player, colliders: arena.colliders }) : null;
+    window.__grab = grab;
 
     document.getElementById("mTris").textContent = Math.round(tris).toLocaleString();
     document.getElementById("mJoints").textContent = String(joints || 53);
@@ -501,6 +513,8 @@
       if (player.setAim) player.setAim(playing && (aiming || forceAim));
       player.update(dt, cmd);
       if (battle) battle.update(dt);
+      if (net) net.update(dt);
+      if (grab) grab.update(dt);
       const back = cmd.forward < 0 && cmd.right === 0;
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
       if (weapon) weapon.update(dt, rifleUp, playing && (aiming || forceAim));

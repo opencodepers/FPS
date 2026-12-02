@@ -253,3 +253,20 @@ body:not(.sp-playing) #status{display:none!important}
 @media(prefers-reduced-motion:reduce){
   #battle-hud .bh-bar i{transition:none}
 }
+
+/* Multiplayer room badge: hidden until a room is actually joined. */
+#mp-status{position:fixed;top:14px;right:16px;z-index:7;display:none;padding:6px 10px;
+  font:800 8px/1 var(--body);letter-spacing:1.6px;color:var(--violet);
+  background:rgba(10,9,18,.82);border:1px solid rgba(181,138,255,.32)}
+#mp-status.on{display:block}
+
+/* Lobby server list: open rooms only, one row per server. */
+.sp-rooms{display:grid;gap:4px;margin:8px 0 10px;max-height:118px;overflow:auto}
+.sp-room{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
+  padding:7px 9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
+  color:inherit;font:inherit;cursor:pointer;text-align:left}
+.sp-room b{font:italic 800 12px var(--display);letter-spacing:1.1px;color:#fff}
+.sp-room span{font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}
+.sp-room:hover{background:rgba(181,138,255,.14);border-color:rgba(181,138,255,.4)}
+.sp-room.is-active{background:rgba(181,138,255,.2);border-color:var(--violet)}
+.sp-room.is-empty{cursor:default;justify-content:center;font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}

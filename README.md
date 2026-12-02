@@ -94,8 +94,8 @@ strafe and S backs up without turning the body. Everything is built from box
 colliders so the movement can be measured.
 
 - **Controls:** W/S forward and back, A/D strafe (camera-relative), Shift
-  sprint, Space jump, R reset, mouse look (click to capture, Esc to release),
-  hold right mouse to aim, U cycles the camera.
+  sprint, Space jump, T reset, R carry/throw, mouse look (click to capture, Esc to
+  release), hold right mouse to aim, U cycles the camera.
 - **Aim:** holding right mouse eases the spring arm in from 4.3 m to 1.75 m
   over the right shoulder, raises the pivot to the head and narrows the field
   of view from 0.8 to 0.62 rad. Releasing it eases back out; the same rates
@@ -190,6 +190,49 @@ guard, bypass shots and Siphon's leech (29 checks).
 
 The match is local: two bot squads plus the player. There is no netcode — a
 static `file://` build has no server to authorise it.
+
+## Multiplayer
+
+Open the game with a room name and the same room on a second machine — up to
+eight operators, split across the two teams by arrival order:
+
+```
+http://localhost:5173/?mp=main               # yourself
+http://localhost:5173/?mp=main&name=BRAVO    # anyone else, any machine
+```
+
+The lobby lists the open rooms it can see (`GET /rooms`, one row per room with
+the player count); a room that is already full is never listed, so PLAY cannot
+offer a seat that does not exist. PLAY joins the selected room and bots fill the
+seats no human takes. Without a room (and always over `file://`) nothing
+connects: the game is the single-player aim range with bots, exactly as before.
+
+Remote players are real operators, not placeholders: `js/net.js` loads the same
+character GLB once as an asset container and clones it per player (shared
+materials and textures), playing `Idle_Loop` while still and `Aim_Run_Loop`
+while moving, with a team-coloured ring at the feet and a nameplate.
+
+`server.mjs` serves the page and the relay from the same port, so there is one
+process to run and nothing to install. The relay is ~150 lines of `node:http`
+plus hand-rolled WebSocket frames: a room is a set of connections, every client
+reports position, facing, shield and health at 15 Hz, and snapshots go back to
+the room. Damage is not adjudicated on the server — both ends run the same
+`js/shields.js` rules and the victim applies the damage it is sent — which keeps
+the host cheap but trusts the clients; that is the trade for a free tier.
+
+Deploy on any free Node web tier (Render's free web service, Fly, Railway):
+start command `node server.mjs`, it binds `PORT` from the environment, and
+WebSockets work because the same listener handles the upgrade. Free instances
+generally sleep after a period of inactivity, so the first join after a quiet
+spell waits for a cold start.
+
+## Carry and fling
+
+Anything in the arena can be picked up: look at it, hold **R** to carry it in
+front of the camera, release **R** to throw it. There is no physics engine behind
+this — one kinematic body at a time, gravity and a little bounce after release,
+and the collider entry for that mesh travels with it (`js/grab.js`), so nothing is
+left floating in the air as an invisible wall. Player reset moved from R to **T**.
 
 ## Credits
 
