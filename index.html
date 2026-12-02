@@ -55,7 +55,7 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=3">
+  <link rel="stylesheet" href="css/menu.css?v=4">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -117,6 +117,7 @@
       <span>3 V 3 · SHIELD CORES · ONLINE</span>
       <div class="sp-rooms" id="sp-rooms" hidden></div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
+      <button id="sp-duel" class="sp-secondary" disabled>DUEL 1V1 · NO BOTS</button>
       <div class="sp-play-note" id="sp-room-note">PLAYING ON <b>MAIN</b></div>
     </div>
   </section>
@@ -201,6 +202,7 @@
 <div id="toast"></div>
 <div id="gunhint">HOLD F TO RAISE THE RIFLE &middot; LEFT CLICK SHOOTS</div>
 <div id="mp-status"></div>
+<div id="duel-status"></div>
 <div id="hint" class="hidden">CLICK TO LOOK</div>
 <div id="status">LOADING ARENA&hellip;</div>
 
@@ -213,14 +215,14 @@
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
-<script src="js/battle.js?v=2"></script>
+<script src="js/battle.js?v=3"></script>
 <script src="js/showcase.js?v=1"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
-<script src="js/net.js?v=3"></script>
+<script src="js/net.js?v=4"></script>
 <script src="js/weapon.js?v=8"></script>
-<script src="js/grab.js?v=1"></script>
-<script src="js/main.js?v=85"></script>
-<script src="js/menu.js?v=4"></script>
+<script src="js/grab.js?v=3"></script>
+<script src="js/main.js?v=86"></script>
+<script src="js/menu.js?v=6"></script>
 </body>
 </html>

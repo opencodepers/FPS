@@ -270,3 +270,17 @@ body:not(.sp-playing) #status{display:none!important}
 .sp-room:hover{background:rgba(181,138,255,.14);border-color:rgba(181,138,255,.4)}
 .sp-room.is-active{background:rgba(181,138,255,.2);border-color:var(--violet)}
 .sp-room.is-empty{cursor:default;justify-content:center;font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}
+
+/* Duel button and the 3-2-1 overlay. */
+.sp-secondary{display:block;width:100%;margin-top:6px;padding:9px 10px;cursor:pointer;
+  background:transparent;border:1px solid rgba(181,138,255,.45);color:var(--violet);
+  font:italic 800 12px var(--display);letter-spacing:1.6px}
+.sp-secondary:hover:not(:disabled){background:rgba(181,138,255,.16)}
+.sp-secondary:disabled{opacity:.4;cursor:default}
+#duel-status{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
+  z-index:9;pointer-events:none;font:italic 800 92px var(--display);letter-spacing:6px;
+  color:#fff;text-shadow:0 0 26px rgba(181,138,255,.65)}
+#duel-status.on{display:flex}
+#duel-status:not(.go){font-size:26px;letter-spacing:3px;color:var(--violet)}
+#duel-status.go{animation:duelPop .5s ease-out}
+@keyframes duelPop{from{transform:scale(.82);opacity:.2}to{transform:scale(1);opacity:1}}

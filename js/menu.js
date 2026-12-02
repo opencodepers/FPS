@@ -142,11 +142,14 @@
     refreshRooms();
   }
 
-  function beginGame() {
+  function beginGame(mode) {
     if (!ready) return;
-    // Join the server picked in the lobby list (or "main" if the list is empty);
-    // bots fill whatever seats humans do not take.
-    if (window.__net && window.__net.join) window.__net.join(window.__spRoom || selectedRoom);
+    // Duel: one opponent, no bots, 3-2-1 handled by js/net.js. Otherwise join the
+    // server picked in the lobby list and let bots fill the spare seats.
+    if (window.__net && window.__net.join) {
+      if (mode === "duel") window.__net.join("duel", "duel");
+      else window.__net.join(window.__spRoom || selectedRoom);
+    }
     window.__spGameStarted = true;
     document.body.classList.add("sp-playing");
     lobby.hidden = true;
@@ -160,7 +163,8 @@
   });
   document.getElementById("sp-quests")?.addEventListener("click", () => showPage("quests"));
   document.querySelectorAll(".sp-back").forEach(button => button.addEventListener("click", () => showPage("play")));
-  start.addEventListener("click", beginGame);
+  start.addEventListener("click", () => beginGame());
+  document.getElementById("sp-duel")?.addEventListener("click", () => beginGame("duel"));
   document.getElementById("sp-resume").addEventListener("click", () => {
     pause.hidden = true;
     if (canvas.requestPointerLock) canvas.requestPointerLock();
@@ -181,6 +185,8 @@
     fill.style.width = "100%";
     start.disabled = false;
     start.textContent = "PLAY!";
+    const duel = document.getElementById("sp-duel");
+    if (duel) duel.disabled = false;
     setTimeout(() => {
       loading.classList.add("is-gone");
       setTimeout(() => { loading.hidden = true; }, 550);

@@ -83,6 +83,13 @@
       const mesh = pick.pickedMesh;
       mesh.unfreezeWorldMatrix();
       mesh.computeWorldMatrix(true);
+      // A whole wall held in front of the camera covers the screen and hides the
+      // fight. Crates, panels and rocks carry well; anything wall-sized does not.
+      const radius = mesh.getBoundingInfo().boundingSphere.radiusWorld;
+      if (radius > 2.1) {
+        say("TOO BIG TO CARRY");
+        return;
+      }
       const collider = colliderFor(mesh);
       // Park the box while carried: the body sits in front of the camera and
       // would otherwise shove the player backwards every frame.
@@ -94,10 +101,12 @@
         mesh,
         collider,
         rest: mesh.position.y,
-        offset: mesh.position.subtract(pick.pickedPoint),
+        // Keep the grab point under the crosshair, but never let a far pick
+        // shove the prop out of frame.
+        offset: mesh.position.subtract(pick.pickedPoint).scaleInPlace(0.35),
         prev: mesh.position.clone(),
         velocity: new BABYLON.Vector3(),
-        reach: Math.min(5.4, Math.max(HOLD, mesh.getBoundingInfo().boundingSphere.radiusWorld * 1.5)),
+        reach: Math.min(3.8, Math.max(HOLD, radius * 1.9)),
       };
       say("CARRYING " + (mesh.name || "PROP").toUpperCase().slice(0, 22) + " — RELEASE R TO THROW");
     }
@@ -130,8 +139,14 @@
       }
 
       if (held) {
-        dir.copyFrom(camera.getDirection(BABYLON.Axis.Z)).normalize();
-        point.copyFrom(camera.position).addInPlace(dir.scale(held.reach)).addInPlace(held.offset);
+        // In front of the PLAYER, not the camera: the chase camera sits behind
+        // him, so anchoring on it put the prop between the lens and his back.
+        const f = player.state.facing;
+        point.set(
+          player.state.pos.x + Math.sin(f) * held.reach,
+          player.state.pos.y + 0.9,
+          player.state.pos.z + Math.cos(f) * held.reach
+        ).addInPlace(held.offset);
         const k = 1 - Math.exp(-18 * dt);
         const pos = held.mesh.position;
         const dx = (point.x - pos.x) * k;

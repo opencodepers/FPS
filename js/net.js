@@ -62,10 +62,13 @@
     const el = document.getElementById("mp-status");
     const remotes = new Map();
     let room = clean(param("mp")) || null;
+    let mode = "arena";          // "duel": no bots, one opponent, 3-2-1 start
     let lobby = null;
     let channel = null;
     let online = 0;
     let sendIn = 0;
+    let duelStart = 0;           // epoch ms both clients derive from presence
+    const duelEl = document.getElementById("duel-status");
 
     // ---- shared character asset -------------------------------------------
     // One container, cloned per operator: materials and textures stay shared, so
@@ -229,13 +232,58 @@
     }
 
     function refreshSeats() {
+      if (!battle.setHumans) return;
+      // Duel has no bots at all: the seats are for humans only.
+      if (mode === "duel") {
+        battle.setHumans(99, 99);
+        return;
+      }
       let mates = 0;
       let enemies = 0;
       for (const remote of remotes.values()) {
         if (remote.team === 0) mates++;
         else enemies++;
       }
-      if (battle.setHumans) battle.setHumans(mates, enemies);
+      battle.setHumans(mates, enemies);
+    }
+
+    // Duel start: every client derives the same deadline from the presence
+    // entries, so nobody sees a different countdown.
+    function updateDuel() {
+      if (!duelEl) return;
+      if (mode !== "duel" || !channel) {
+        duelEl.classList.remove("on");
+        return;
+      }
+      duelEl.classList.add("on");
+      const now = Date.now();
+      if (online < 2) {
+        duelStart = 0;
+        duelEl.textContent = "WAITING FOR OPPONENT…";
+        duelEl.classList.remove("go");
+        return;
+      }
+      if (!duelStart) {
+        // Count from the LATEST arrival: that is when the room became a duel, and
+        // both clients read the same presence entries, so both see 3-2-1.
+        const state = channel.presenceState() || {};
+        let latest = 0;
+        for (const key of Object.keys(state)) {
+          for (const meta of state[key] || []) {
+            const at = Number(meta && meta.joinedAt);
+            if (Number.isFinite(at)) latest = Math.max(latest, at);
+          }
+        }
+        duelStart = (latest || now) + 3000;
+      }
+      const left = duelStart - now;
+      if (left <= 0) {
+        duelEl.textContent = "FIGHT";
+        duelEl.classList.add("go");
+        return;
+      }
+      duelEl.textContent = String(Math.ceil(left / 1000));
+      duelEl.classList.remove("go");
     }
 
     function paint() {
@@ -287,7 +335,9 @@
       }
       for (const remote of [...remotes.values()]) kill(remote);
       online = 0;
+      duelStart = 0;
       refreshSeats();
+      if (duelEl) duelEl.classList.remove("on", "go");
       paint();
     }
 
@@ -308,13 +358,18 @@
       if (remote.root.isEnabled() !== show) remote.root.setEnabled(show);
     }
 
-    function join(next) {
+    function join(next, nextMode) {
       const code = clean(next);
       if (!code) return;
       connectLobby();
-      if (code === room && channel) return;
+      mode = nextMode === "duel" ? "duel" : "arena";
+      if (code === room && channel) {
+        refreshSeats();
+        return;
+      }
       leaveRoom();
       room = code;
+      duelStart = 0;
       channel = client.channel("sh-" + room, {
         config: { broadcast: { self: false }, presence: { key: myId } },
       });
@@ -335,11 +390,12 @@
           if (!keys.includes(String(remote.id))) kill(remote);
         }
         refreshSeats();
+        updateDuel();
         paint();
       });
       channel.subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          channel.track({ name: myName });
+          channel.track({ name: myName, joinedAt: Date.now() });
           refreshSeats();
           paint();
         }
@@ -391,6 +447,7 @@
     }
 
     function update(dt) {
+      updateDuel();
       if (channel && window.__spGameStarted) {
         sendIn -= dt;
         if (sendIn <= 0) {
@@ -430,10 +487,16 @@
         id: myId,
         connected: !!channel,
         room: room || null,
+        mode,
         online,
         team: myTeam,
         transport: "supabase",
         players: remotes.size,
+        duel: {
+          waiting: mode === "duel" && online < 2,
+          fighting: mode === "duel" && duelStart > 0 && Date.now() >= duelStart,
+          count: duelStart ? Math.max(0, Math.ceil((duelStart - Date.now()) / 1000)) : 0,
+        },
       }),
     };
   }

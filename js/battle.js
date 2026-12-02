@@ -92,11 +92,13 @@
       gun.position.set(0.3, 1.4, 0.42);
       gun.material = limbMat;
 
+      const legs = [];
       for (let i = 0; i < 2; i++) {
         const leg = BABYLON.MeshBuilder.CreateCylinder("bot" + id + "_leg" + i, { diameter: 0.22, height: 0.9, tessellation: 8 }, scene);
         leg.parent = root;
         leg.position.set(i === 0 ? -0.16 : 0.16, 0.45, 0);
         leg.material = limbMat;
+        legs.push(leg);
       }
 
       const shield = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_shield", { diameter: 1.55, segments: 12 }, scene);
@@ -119,6 +121,10 @@
         root,
         shieldMesh: shield,
         crystal,
+        legs,
+        torso,
+        torsoY: 1.12,
+        phase: 0,
         pos: root.position,
         alive: true,
         respawn: 0,
@@ -189,10 +195,12 @@
 
     function resetBot(bot, index) {
       bot.fighter = S.fighter(bot.fighter.core.key);
-      bot.alive = true;
+      // A benched bot stays benched: startMatch resets every bot, and without
+      // this the duel brought all five of them back on the first round.
+      bot.alive = !bot.benched;
       bot.respawn = 0;
       bot.pos.copyFrom(spawnPoint(bot.team, index));
-      bot.root.setEnabled(true);
+      bot.root.setEnabled(!bot.benched);
     }
 
     function startMatch() {
@@ -416,8 +424,18 @@
         if (bot.strafeTimer <= 0) { bot.strafe *= -1; bot.strafeTimer = 1.6 + Math.random(); }
         move.set(toward.z * bot.strafe, 0, -toward.x * bot.strafe).scaleInPlace(0.85);
       }
+      const stride = Math.min(1, move.length() / Math.max(speed * dt, 1e-4));
       bot.pos.addInPlace(move.scaleInPlace(speed * dt));
       resolveCollision(bot.pos);
+
+      // These bots are primitives, so they walk with a procedural cycle: legs
+      // swing against each other and the torso bobs with the stride, which reads
+      // as movement without a skinned clip or a second skeleton.
+      bot.phase += dt * (7 + speed) * stride;
+      const swing = Math.sin(bot.phase) * 0.55 * stride;
+      bot.legs[0].rotation.x = swing;
+      bot.legs[1].rotation.x = -swing;
+      bot.torso.position.y = bot.torsoY + Math.abs(Math.cos(bot.phase)) * 0.035 * stride;
 
       // Face the target.
       const want = Math.atan2(toward.x, toward.z);
