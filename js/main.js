@@ -126,6 +126,8 @@
   let animator = null;
   let footIK = null;
   let weapon = null;
+  let battle = null;
+  let showcase = null;
   let gunMount = null;
   let gunLoaded = false;
   // Rifle binding: the mesh follows the DEF-hand.R bone matrix (see setup).
@@ -398,10 +400,20 @@
       getState: () => player.state,
     });
 
+    // The shield/Shard skirmish: two squads, every fighter on a shield core.
+    battle = window.createBattle(scene, camera, { player, arena });
+    window.__battle = battle;
+
+    // Lobby stage: hides the arena and puts the operator on a small unlit set
+    // with a drifting hero camera and two rim lights. Hands the world back on
+    // deploy, including the original light intensities.
+    showcase = window.createShowcase(scene, camera, { player, arena, lights: { hemi, sun, fill } });
+    window.__showcase = showcase;
+
     // Hitscan rifle on top of the baked gun: F (or right mouse) raises it, left
     // mouse fires. The muzzle is measured from the barrel mesh in the hand
     // bone's frame, so it tracks every pose.
-    weapon = window.createWeapon(scene, { camera, player, skinned, statusEl });
+    weapon = window.createWeapon(scene, { camera, player, skinned, statusEl, battle });
     window.__weapon = weapon;
 
     document.getElementById("mTris").textContent = Math.round(tris).toLocaleString();
@@ -488,9 +500,12 @@
       const rifleUp = playing && (aiming || forceAim || forceHold || keys.has("KeyF"));
       if (player.setAim) player.setAim(playing && (aiming || forceAim));
       player.update(dt, cmd);
+      if (battle) battle.update(dt);
       const back = cmd.forward < 0 && cmd.right === 0;
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
       if (weapon) weapon.update(dt, rifleUp, playing && (aiming || forceAim));
+      // After the controller has written the camera, so the hero shot wins.
+      if (showcase) showcase.update(dt);
       if (speedEl) speedEl.textContent = player.state.speed.toFixed(1);
       if (stateEl) stateEl.textContent = player.state.state;
       if (camEl && player.camMode !== camShown) {

@@ -9,12 +9,57 @@
   const fill = document.getElementById("sp-load-fill");
   const canvas = document.getElementById("renderCanvas");
   let ready = false;
-  let page = "play";
 
   window.__spGameStarted = false;
+  window.__spCore = "aegis";
 
+  // ---- Shield core pick -----------------------------------------------------
+  // Each card is tinted with its core colour and the stat block reads straight
+  // from js/shields.js, so the lobby never quotes a number the match does not use.
+  const cores = document.getElementById("sp-cores");
+  const stats = {
+    shield: document.getElementById("sp-stat-shield"),
+    rebuild: document.getElementById("sp-stat-rebuild"),
+    shards: document.getElementById("sp-stat-shards"),
+    damage: document.getElementById("sp-stat-dmg"),
+  };
+
+  function paintCore(button) {
+    const table = window.Shards && window.Shards.CORES;
+    const core = table && table[button.dataset.core];
+    window.__spCore = button.dataset.core;
+    cores.querySelectorAll("[data-core]").forEach((el) => {
+      el.classList.toggle("is-active", el === button);
+    });
+    const readout = document.getElementById("sp-core-readout");
+    if (readout) readout.textContent = button.querySelector("b").textContent;
+    const blurb = document.getElementById("sp-core-blurb");
+    if (blurb && button.dataset.blurb) blurb.textContent = button.dataset.blurb;
+    if (!core) return;
+    if (stats.shield) stats.shield.textContent = String(core.capacity);
+    if (stats.rebuild) stats.rebuild.textContent = core.regen === false ? "LEECH" : core.rate + "/s";
+    if (stats.shards) stats.shards.textContent = core.siphonHalf ? "1 + 1" : String(core.shots);
+    if (stats.damage) {
+      stats.damage.textContent = String(Math.round(window.Shards.SHARD_BASE * core.power));
+    }
+  }
+
+  if (cores) {
+    const table = window.Shards && window.Shards.CORES;
+    cores.querySelectorAll("[data-core]").forEach((button) => {
+      const core = table && table[button.dataset.core];
+      if (core) button.style.setProperty("--tint", core.color);
+    });
+    cores.addEventListener("click", (e) => {
+      const button = e.target.closest("[data-core]");
+      if (button) paintCore(button);
+    });
+    const active = cores.querySelector(".sp-core.is-active") || cores.querySelector("[data-core]");
+    if (active) paintCore(active);
+  }
+
+  // ---- Pages ----------------------------------------------------------------
   function showPage(name) {
-    page = name;
     document.querySelectorAll(".sp-page").forEach(el => {
       el.classList.toggle("is-active", el.dataset.page === name);
     });
@@ -38,9 +83,6 @@
     document.body.classList.add("sp-playing");
     lobby.hidden = true;
     pause.hidden = true;
-    document.querySelectorAll("#hud,#crosshair,#hitmark,#toast,#gunhint,#hint").forEach(el => {
-      if (el.id === "hud") el.style.display = "";
-    });
     canvas.focus?.();
     if (canvas.requestPointerLock) canvas.requestPointerLock();
   }
@@ -48,17 +90,8 @@
   document.querySelectorAll(".sp-nav [data-tab]").forEach(button => {
     button.addEventListener("click", () => showPage(button.dataset.tab));
   });
-  document.getElementById("sp-modes").addEventListener("click", () => showPage("modes"));
+  document.getElementById("sp-quests")?.addEventListener("click", () => showPage("quests"));
   document.querySelectorAll(".sp-back").forEach(button => button.addEventListener("click", () => showPage("play")));
-  document.querySelectorAll(".sp-mode").forEach(button => {
-    button.addEventListener("click", () => {
-      document.querySelectorAll(".sp-mode").forEach(el => el.classList.remove("selected"));
-      button.classList.add("selected");
-      const label = button.querySelector("b");
-      start.textContent = "PLAY " + (label ? label.textContent : button.dataset.mode).toUpperCase();
-      showPage("play");
-    });
-  });
   start.addEventListener("click", beginGame);
   document.getElementById("sp-resume").addEventListener("click", () => {
     pause.hidden = true;
@@ -68,10 +101,10 @@
 
   document.addEventListener("pointerlockchange", () => {
     if (!window.__spGameStarted) return;
-    if (document.pointerLockElement !== canvas) pause.hidden = false;
-    else pause.hidden = true;
+    pause.hidden = document.pointerLockElement === canvas;
   });
 
+  // ---- Loading --------------------------------------------------------------
   function setReady() {
     if (ready || !window.__spReady) return;
     ready = true;
@@ -79,7 +112,7 @@
     percent.textContent = "100%";
     fill.style.width = "100%";
     start.disabled = false;
-    start.textContent = "DEPLOY / PLAY";
+    start.textContent = "PLAY!";
     setTimeout(() => {
       loading.classList.add("is-gone");
       setTimeout(() => { loading.hidden = true; }, 550);

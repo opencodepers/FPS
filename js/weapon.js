@@ -7,6 +7,8 @@
   "use strict";
 
   const RATE = 0.115;        // seconds between shots (~8.7/s)
+  const RIFLE_DAMAGE = 11;   // per hit, against the shield first (js/shields.js)
+  const SHARD_COOLDOWN = 0.45;
   const MAG = 30;
   const RELOAD = 1.45;       // seconds to reload once the magazine is dry
   const RANGE = 120;         // metres before a miss falls off
@@ -35,6 +37,7 @@
   function create(scene, opts) {
     const camera = opts.camera;
     const player = opts.player;
+    const battle = opts.battle || null;
     const skinned = opts.skinned;
     const fx = window.createFx ? window.createFx(scene, camera) : null;
     const engine = scene.getEngine();
@@ -159,6 +162,8 @@
     let reloadTimer = 0;
     let trigger = false;
     let fireQueued = false;
+    let shardQueued = false;
+    let shardCooldown = 0;
     let rifleUp = false;
     let aimed = false;
     let shake = 0;
@@ -167,6 +172,11 @@
     let hitTimer = 0;
     let toastTimer = 0;
     const shakeOff = new BABYLON.Vector3();
+
+    // Everything a shot may hit: scenery, dummies and bot bodies, but not the
+    // rifle's own parts or this weapon's effects.
+    const isPickable = (m) => m.isPickable && m.isEnabled()
+      && !RIFLE_RE.test(m.name) && !/^impact|^fx/i.test(m.name);
 
     // A click is QUEUED, not only sampled: a quick click releases inside the
     // same frame, and polling a held flag dropped every one of them (measured:
@@ -179,6 +189,8 @@
     addEventListener("mouseup", (e) => { if (e.button === 0) trigger = false; });
     addEventListener("blur", () => { trigger = false; });
     addEventListener("contextmenu", (e) => e.preventDefault());
+    // Q spends a Shard on a shot that ignores shields.
+    addEventListener("keydown", (e) => { if (e.code === "KeyQ" && !e.repeat) shardQueued = true; });
 
     function setAmmoText(text) {
       if (ammoEl) ammoEl.textContent = text;
@@ -218,8 +230,6 @@
       shake = Math.min(shake + SHAKE_PER_SHOT, 0.12);
 
       const from = muzzle().clone();
-      const pickable = (m) => m.isPickable && m.isEnabled()
-        && !RIFLE_RE.test(m.name) && !/^impact|^fx/i.test(m.name);
       // Over the shoulder the crosshair is a real reticle, so shoot where the
       // camera looks. In the chase camera the crosshair sits on the player’s own
       // back: that ray hit the floor ~5 m ahead and drew the impact over the
@@ -231,7 +241,7 @@
         const f = player.state.facing;
         ray = new BABYLON.Ray(from, new BABYLON.Vector3(Math.sin(f), 0, Math.cos(f)), RANGE);
       }
-      const pick = scene.pickWithRay(ray, pickable);
+      const pick = scene.pickWithRay(ray, isPickable);
       const to = pick && pick.hit ? pick.pickedPoint.clone() : ray.origin.add(ray.direction.scale(RANGE));
 
       if (fx) {
@@ -239,13 +249,24 @@
         fx.shotTracer(from, to);
       }
       if (pick && pick.hit) {
-        hits++;
         const n = (pick.getNormal(true) || BABYLON.Axis.Y).normalize();
-        const dummy = dummyOf(pick.pickedMesh);
-        if (dummy && dummy.t < 0) dummy.t = 0;
-        if (fx) fx.impactBurst(pick.pickedPoint, n);
-        placeMark(pick.pickedPoint, n);
-        markHit();
+        const bot = battle ? battle.botOf(pick.pickedMesh) : null;
+        if (bot) {
+          // A bot is a combatant, not scenery: the shield rules decide what the
+          // hit does, so no bullet hole is left on the body.
+          const res = battle.playerHit(bot, RIFLE_DAMAGE);
+          if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
+          else hits++;
+          if (fx) fx.impactBurst(pick.pickedPoint, n);
+          markHit();
+        } else {
+          hits++;
+          const dummy = dummyOf(pick.pickedMesh);
+          if (dummy && dummy.t < 0) dummy.t = 0;
+          if (fx) fx.impactBurst(pick.pickedPoint, n);
+          placeMark(pick.pickedPoint, n);
+          markHit();
+        }
       }
       if (fireLog) {
         console.log("FIRE", shots, "ammo", ammo, "len", to.subtract(from).length().toFixed(1),
@@ -255,9 +276,50 @@
       }
     }
 
+    // Shard shot: same aim as the rifle, but the damage lands on health and
+    // never touches the target's shield (js/shields.js handles that).
+    function fireShard() {
+      if (!battle) return;
+      shardCooldown = SHARD_COOLDOWN;
+      if (battle.playerShardReady() <= 0) {
+        showToast("NO SHARDS — BREAK A SHIELD");
+        return;
+      }
+      const from = muzzle().clone();
+      let ray;
+      if (aimed) {
+        ray = scene.createPickingRay(engine.getRenderWidth() * 0.5, engine.getRenderHeight() * 0.5, BABYLON.Matrix.Identity(), camera);
+      } else {
+        const f = player.state.facing;
+        ray = new BABYLON.Ray(from, new BABYLON.Vector3(Math.sin(f), 0, Math.cos(f)), RANGE);
+      }
+      const pick = scene.pickWithRay(ray, isPickable);
+      const bot = pick && pick.hit ? battle.botOf(pick.pickedMesh) : null;
+      const to = pick && pick.hit ? pick.pickedPoint.clone() : ray.origin.add(ray.direction.scale(RANGE));
+      if (fx) {
+        fx.muzzleFlash(from, Math.random() * 6.283);
+        fx.shotTracer(from, to);
+      }
+      shake = Math.min(shake + 0.09, 0.16);
+      if (bot) {
+        const res = battle.playerShardHit(bot);
+        if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
+        else if (fx) fx.impactBurst(pick.pickedPoint, (pick.getNormal(true) || BABYLON.Axis.Y).normalize());
+      } else {
+        battle.playerShardMiss();
+      }
+      markHit();
+    }
+
     function update(dt, up, aim) {
       rifleUp = !!up;
       aimed = !!aim;
+      shardCooldown = Math.max(0, shardCooldown - dt);
+      if (shardQueued) {
+        shardQueued = false;
+        if (!rifleUp) showToast("HOLD F TO RAISE THE RIFLE");
+        else if (shardCooldown <= 0) fireShard();
+      }
       if (crossEl) crossEl.classList.toggle("hidden", !rifleUp);
       cooldown = Math.max(0, cooldown - dt);
       if (reloadTimer > 0) {
@@ -317,7 +379,7 @@
       : fx.sparks.getActiveCount ? fx.sparks.getActiveCount() : (fx.sparks.particles || []).length);
     return {
       update, fire, reset,
-      state: () => ({ ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, down: dummies.filter((d) => d.t >= 0).length,
+      state: () => ({ ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };
   }

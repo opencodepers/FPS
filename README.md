@@ -1,10 +1,13 @@
-# Quaternius Mannequin — Babylon.js
+# Shatter Sling — Babylon.js
 
-Babylon.js scene for the FPS project, built around the character that ships with
-Quaternius' **Universal Animation Library** (CC0).
+A 3v3 shield-core arena. Break an enemy shield, take the Shards it pays out, and
+spend them on a shot that ignores shields. Built around the character that ships
+with Quaternius' **Universal Animation Library** (CC0).
 
 The character, its 53-bone skeleton and all 46 clips are authored together, so
-nothing is retargeted: the glTF animations play directly on their own rig.
+nothing is retargeted: the glTF animations play directly on their own rig. The
+character the game loads, `game-ready/character_rifle.glb`, adds one baked clip,
+`Aim_Run_Loop`, for 47 in total.
 
 ## Run
 
@@ -15,23 +18,52 @@ npm start
 
 No install step and no bundler: Babylon is vendored as a classic UMD script, so
 the page also opens by double-clicking `index.html`. `file://` builds a Blob URL
-from the embedded GLB in `assets/quaternius-mannequin.js`.
+from `assets/quaternius-mannequin.js`, which holds a base64 copy of
+`game-ready/character_rifle.glb` (4.73 MB, byte-identical).
+
+## Lobby
+
+The lobby is the same Babylon scene, not a second renderer. While the player is in
+the menu, `js/showcase.js` parks the operator on a small unlit set at the spawn
+point: a dark floor, a violet platform ring, nine light bars and three orbiting
+Shard splinters, plus a slow three-quarter camera drift so he never looks frozen.
+He plays the existing `Idle_Loop`.
+
+The set is eight unlit meshes, with no lights, shaders or render targets of its
+own: it re-aims and tints the scene's existing sun and fill for the menu and puts
+both back on deploy, so a match costs exactly what it did before. The only
+per-frame work while the menu is up is the ring pulse and the camera drift. The arena, bots and weapon dummies are switched off
+while it is up, so the menu costs less to draw than the arena it replaces.
+Deploying restores exactly the meshes that were visible before, so a disabled
+mesh stays disabled, and puts the original light intensities back.
+
+The lobby chrome is plain HTML/CSS over the canvas: season and quests on the
+left, the shield-core picker and its live stat block under them, the squad box
+bottom-left, and the deploy card bottom-right. Headings use Barlow Condensed and
+body copy uses Nunito, both loaded from Google Fonts with system fallbacks, so an
+offline build falls back to Arial Narrow and the system UI font.
 
 ## Files
 
 | path | purpose |
 | --- | --- |
-| `index.html` | canvas, HUD, clip picker, script wiring |
+| `index.html` | canvas, lobby, HUD, script wiring |
+| `js/menu.js` | lobby pages, core picker, deploy, loading screen |
+| `js/showcase.js` | lobby operator stage and hero camera |
 | `js/main.js` | scene, lights, shadows, input, HUD wiring |
 | `js/world.js` | blockout arena: floor, walls, stairs, tunnel, crates, colliders |
 | `js/controller.js` | third-person capsule controller + spring-arm camera |
 | `js/animations.js` | speed-driven blending of idle/walk/jog/sprint/jump/land |
 | `js/footik.js` | per-foot ground probes, pelvis drop, 2-bone leg IK, foot leveling |
+| `js/weapon.js` | hitscan rifle, recoil, tracer, impact FX, Shard shots on `Q` |
+| `js/shields.js` | shield-core and Shard rules, pure logic |
+| `js/battle.js` | 3v3 bots, Shard economy runtime, battle HUD |
 | `vendor/babylon.js` | vendored Babylon UMD core build |
 | `vendor/babylon.glTF2FileLoader.js` | Babylon UMD glTF/GLB loader |
-| `assets/quaternius-mannequin.js` | GLB as base64, for `file://` |
-| `game-ready/quaternius_mannequin.glb` | character + skeleton + 46 clips |
-| `game-ready/pirate_rifle.glb` | stylized rifle, attached to `DEF-hand.R` |
+| `assets/quaternius-mannequin.js` | `character_rifle.glb` as base64, for `file://` |
+| `game-ready/character_rifle.glb` | what the game loads: character + skeleton + 47 clips, rifle baked onto `DEF-hand.R` |
+| `game-ready/quaternius_mannequin.glb` | source character + skeleton + 46 clips, no rifle |
+| `game-ready/pirate_rifle.glb` | stylized rifle source, baked into `character_rifle.glb` |
 | `tools/stride.cjs` | measures a clip's authored ground speed from its keyframes |
 | `tools/pack-character.mjs` | packs the source glTF into that GLB |
 | `tools/anim-src/quaternius/` | CC0 source glTF, bin and license |
@@ -129,6 +161,35 @@ lateral strafe clips, so A/D plays the forward locomotion clips while the body
 keeps the camera heading; dedicated strafe animations would remove the
 sidestep skating. Mocap contact events, additive breathing, aim/look-at offsets
 and motion matching are not part of this locomotion test scene.
+
+## Shield cores and Shards
+
+`js/shields.js` holds the rules (no Babylon, no DOM); `js/battle.js` runs the 3v3
+skirmish on top of them. Break an enemy shield and you earn Shards; a Shard buys
+one shot from a weapon that ignores shields entirely (`Q`).
+
+| core | shield | rebuild | Shards per break | Shard damage | movement |
+| --- | --- | --- | --- | --- | --- |
+| FRACTURE | 34 | 0.9 s delay, then 26/s | 3 | 27 | +6% |
+| AEGIS | 70 | 3.0 s delay, then 15/s | 2 | 45 | — |
+| BASTION | 150 | 5.5 s delay, then 9/s | 1 | 81 | −16% |
+| SIPHON | 74 | none: leeches 40% of shield damage dealt | 1 at half shield, 1 at break | 56 | — |
+
+Shards are paid only for direct enemy weapon damage of at least 4, at most once
+per 2 s per victim, so traps, splash and chip damage cannot be farmed. A bypass
+shot never touches the shield, so it never breaks it and never pays Shards —
+which is what makes the shield you pick a tempo choice rather than a stat.
+
+Bots are plain silhouettes with a coloured shield bubble (bright while the
+shield holds, a faint outline when broken) and a crystal that appears when they
+are holding a Shard. The player gets the same crystal halo, and the HUD tracks
+shield, health, Shards, core and round score.
+
+`node tools/test-shards.cjs` covers the cores, the break economy, the anti-farm
+guard, bypass shots and Siphon's leech (29 checks).
+
+The match is local: two bot squads plus the player. There is no netcode — a
+static `file://` build has no server to authorise it.
 
 ## Credits
 

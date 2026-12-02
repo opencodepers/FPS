@@ -1,9 +1,10 @@
 {
-  "name": "fps-operator-mannequin",
+  "name": "shatter-sling",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Babylon.js operator mannequin viewer / FPS starting point",
+  "description": "Shatter Sling: 3v3 shield-core arena on Babylon.js",
+
   "scripts": {
     "start": "node server.mjs",
     "dev": "node server.mjs"

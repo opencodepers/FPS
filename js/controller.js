@@ -71,6 +71,7 @@
     let slopeY = 0;
     let slopeD = 0;
     let camShake = 0;
+    let speedScale = 1;   // shield-core move modifier (Bastion is heavy)
     const camTarget = pos.add(new BABYLON.Vector3(0, 1.45, 0));
     const camPos = new BABYLON.Vector3(0, 2.4, spawn.z + 4.3);
 
@@ -309,7 +310,7 @@
       // Uphill costs speed, downhill is a little quicker. Climb comes from
       // real motion over a short distance, so no stair metadata is needed.
       const terrain = 1 - SLOPE_SLOW * clamp(state.climb, 0, 1) - DOWNHILL_SLOW * clamp(-state.climb, 0, 1);
-      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain;
+      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale;
       const wanted = wish.scale(targetSpeed);
       const accel = state.grounded ? (wish.lengthSquared() > 0 ? 30 : 26) : 7;
       vel.x = approach(vel.x, wanted.x, accel * dt);
@@ -510,8 +511,12 @@
       }
     }
 
+    function setSpeedScale(v) {
+      speedScale = Math.max(0.2, Math.min(2, Number(v) || 1));
+    }
+
     return {
-      state, update, reset, input, setAim, setCamera, nextCamera,
+      state, update, reset, input, setAim, setCamera, nextCamera, setSpeedScale,
       get camMode() { return camMode; },
       get aim() { return aim; },
       get camYaw() { return camYaw; }, set camYaw(v) { camYaw = v; },

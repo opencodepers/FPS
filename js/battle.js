@@ -1,0 +1,463 @@
+// 3v3 skirmish over the blockout arena: bots with real shield cores, the Shard
+// economy running on both sides, and the HUD.
+//
+// There is no netcode here and there cannot be one in a static file:// build,
+// so "team based" means two squads of bots plus the player, all on one machine.
+// Bots are simple silhouettes rather than skinned characters: the point of this
+// pass is whether the shield/Shard loop is readable and fun, not the art.
+(() => {
+  "use strict";
+
+  const S = window.Shards;
+  const TEAM_A = 0;
+  const TEAM_B = 1;
+  const TEAM_SIZE = 3;          // including the player on team A
+  const BOT_RANGE = 26;
+  const BOT_DAMAGE = 9;
+  const BOT_SPEED = 3.4;
+  const RESPAWN = 4;
+  const SCORE_TO_WIN = 15;
+  const SPEED_FLOOR = 0.84;     // keeps the Bastion penalty from feeling broken
+
+  const TEAM_HEX = ["#4fc3ff", "#ff6a5a"];
+
+  function material(scene, name, hex, emissiveHex, alpha) {
+    const m = new BABYLON.StandardMaterial(name, scene);
+    m.diffuseColor = BABYLON.Color3.FromHexString(hex);
+    m.specularColor = new BABYLON.Color3(0.12, 0.12, 0.14);
+    if (emissiveHex) {
+      m.emissiveColor = BABYLON.Color3.FromHexString(emissiveHex);
+      m.disableLighting = true;
+      m.diffuseColor = BABYLON.Color3.Black();
+    }
+    if (alpha != null) {
+      m.alpha = alpha;
+      m.backFaceCulling = false;
+    }
+    m.freeze();
+    return m;
+  }
+
+  function create(scene, camera, opts) {
+    const player = opts.player;
+    const arena = opts.arena;
+    const colliders = arena.colliders;
+    const el = {
+      core: document.getElementById("bh-core-name"),
+      tier: document.getElementById("bh-core-tier"),
+      hp: document.getElementById("bh-hp-fill"),
+      shield: document.getElementById("bh-shield-fill"),
+      shards: document.getElementById("bh-shard-count"),
+      scoreA: document.getElementById("bh-team-a"),
+      scoreB: document.getElementById("bh-team-b"),
+      toast: document.getElementById("toast"),
+      state: document.getElementById("bh-state"),
+      root: document.getElementById("battle-hud"),
+    };
+
+    const bodyMat = [material(scene, "bhBodyA", TEAM_HEX[0], null), material(scene, "bhBodyB", TEAM_HEX[1], null)];
+    const limbMat = material(scene, "bhLimb", "#2b2f3a", null);
+    const headMat = material(scene, "bhHead", "#d9dde6", null);
+
+    const bots = [];
+    const spawns = {
+      [TEAM_A]: [[-4, 0, 17], [4, 0, 17]],
+      [TEAM_B]: [[-4, 0, -17], [0, 0, -19], [4, 0, -17]],
+    };
+
+    // ---- player side ------------------------------------------------------
+    let playerFighter = S.fighter("aegis");
+    let playerCoreKey = "aegis";
+    let downTimer = 0;
+
+    // ---- build bots -------------------------------------------------------
+    function buildBot(id, team, coreKey) {
+      const core = S.coreOf(coreKey);
+      const root = new BABYLON.TransformNode("bot" + id, scene);
+      const shieldMat = material(scene, "bhShield" + id, "#000000", core.color, 0.16);
+      const crystalMat = material(scene, "bhCrystal" + id, "#000000", core.color, null);
+
+      const torso = BABYLON.MeshBuilder.CreateCylinder("bot" + id + "_torso", { diameter: 0.62, height: 1.05, tessellation: 10 }, scene);
+      torso.parent = root;
+      torso.position.y = 1.12;
+      torso.material = bodyMat[team];
+
+      const head = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_head", { diameter: 0.36, segments: 8 }, scene);
+      head.parent = root;
+      head.position.y = 1.82;
+      head.material = headMat;
+
+      const gun = BABYLON.MeshBuilder.CreateBox("bot" + id + "_rifle", { width: 0.12, height: 0.12, depth: 0.9 }, scene);
+      gun.parent = root;
+      gun.position.set(0.3, 1.4, 0.42);
+      gun.material = limbMat;
+
+      for (let i = 0; i < 2; i++) {
+        const leg = BABYLON.MeshBuilder.CreateCylinder("bot" + id + "_leg" + i, { diameter: 0.22, height: 0.9, tessellation: 8 }, scene);
+        leg.parent = root;
+        leg.position.set(i === 0 ? -0.16 : 0.16, 0.45, 0);
+        leg.material = limbMat;
+      }
+
+      const shield = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_shield", { diameter: 1.55, segments: 12 }, scene);
+      shield.parent = root;
+      shield.position.y = 1.0;
+      shield.material = shieldMat;
+      shield.isPickable = false;
+
+      const crystal = BABYLON.MeshBuilder.CreatePolyhedron("bot" + id + "_crystal", { type: 1, size: 0.15 }, scene);
+      crystal.parent = root;
+      crystal.position.y = 2.16;
+      crystal.material = crystalMat;
+      crystal.isPickable = false;
+      crystal.setEnabled(false);
+
+      const bot = {
+        id,
+        team,
+        fighter: S.fighter(coreKey),
+        root,
+        shieldMesh: shield,
+        crystal,
+        pos: root.position,
+        alive: true,
+        respawn: 0,
+        fireTimer: 0.6 + Math.random(),
+        strafe: id % 2 === 0 ? 1 : -1,
+        strafeTimer: 1 + Math.random(),
+        yaw: 0,
+      };
+      for (const mesh of [torso, head, gun, ...root.getChildMeshes()]) mesh.metadata = { bot };
+      bots.push(bot);
+      return bot;
+    }
+
+    // Team A is the player's squad: two bots, because the player is the third.
+    const coreKeys = ["fracture", "aegis", "bastion", "siphon"];
+    for (let i = 0; i < TEAM_SIZE - 1; i++) buildBot(i, TEAM_A, coreKeys[(i + 1) % coreKeys.length]);
+    for (let i = 0; i < TEAM_SIZE; i++) buildBot(10 + i, TEAM_B, coreKeys[(i + 2) % coreKeys.length]);
+
+    // ---- shard halo on the player ----------------------------------------
+    const haloMat = material(scene, "bhHaloMat", "#000000", "#b58aff", null);
+    const halo = BABYLON.MeshBuilder.CreatePolyhedron("bhHalo", { type: 1, size: 0.18 }, scene);
+    halo.material = haloMat;
+    halo.isPickable = false;
+    halo.setEnabled(false);
+
+    // ---- match state ------------------------------------------------------
+    let started = false;
+    let restartIn = 0;
+    let score = [0, 0];
+    let clock = 0;
+    let toastTimer = 0;
+    let playerDown = 0;
+
+    function showToast(text) {
+      if (!el.toast) return;
+      el.toast.textContent = text;
+      el.toast.classList.add("on");
+      toastTimer = 1.5;
+    }
+
+    function spawnPoint(team, index) {
+      const list = spawns[team];
+      const p = list[index % list.length];
+      return new BABYLON.Vector3(p[0], p[1], p[2]);
+    }
+
+    function resetBot(bot, index) {
+      bot.fighter = S.fighter(bot.fighter.core.key);
+      bot.alive = true;
+      bot.respawn = 0;
+      bot.pos.copyFrom(spawnPoint(bot.team, index));
+      bot.root.setEnabled(true);
+    }
+
+    function startMatch() {
+      started = true;
+      restartIn = 0;
+      clock = 0;
+      score = [0, 0];
+      playerCoreKey = (window.__spCore && S.CORES[window.__spCore]) ? window.__spCore : "aegis";
+      playerFighter = S.fighter(playerCoreKey);
+      downTimer = 0;
+      playerDown = 0;
+      if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed));
+      if (player.reset) player.reset();
+      bots.forEach((bot, i) => resetBot(bot, i));
+      showToast(playerFighter.core.name + " CORE ONLINE");
+      paintHud();
+    }
+
+    function endMatch(team) {
+      started = false;
+      restartIn = 6;
+      showToast("TEAM " + (team === TEAM_A ? "A" : "B") + " WINS THE ROUND — RESETTING");
+    }
+
+    // ---- damage routing ---------------------------------------------------
+    function creditKill(bot, killerTeam) {
+      score[killerTeam] += 1;
+      bot.alive = false;
+      bot.respawn = RESPAWN;
+      bot.root.setEnabled(false);
+      if (score[killerTeam] >= SCORE_TO_WIN) endMatch(killerTeam);
+    }
+
+    function hurtPlayer(amount, shooterFighter) {
+      if (playerDown > 0) return null;
+      const out = S.damage(playerFighter, amount, { direct: true });
+      if (shooterFighter && out.absorbed > 0) S.leech(shooterFighter, out.absorbed);
+      if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+      if (out.killed) {
+        playerDown = 1.6;
+        playerFighter = S.fighter(playerCoreKey);
+        if (player.reset) player.reset();
+        showToast("YOU WERE SHATTERED — REDEPLOYED");
+      }
+      paintHud();
+      return out;
+    }
+
+    /** Rifle hit from the player. Returns the shield result for the weapon. */
+    function playerHit(bot, amount) {
+      if (!bot || !bot.alive) return { miss: true };
+      if (bot.team === TEAM_A) return { friendly: true };
+      const out = S.damage(bot.fighter, amount, { direct: true });
+      if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
+      if (out.earned > 0) {
+        playerFighter.shards += out.earned;
+        showToast("SHARD +" + out.earned + " — Q TO SPEND");
+      }
+      if (out.killed) creditKill(bot, TEAM_A);
+      paintHud();
+      return out;
+    }
+
+    function playerShardReady() {
+      return playerFighter.shards;
+    }
+
+    /** Shard shot from the player: bypasses the target's shield entirely. */
+    function playerShardHit(bot) {
+      if (!bot || !bot.alive) {
+        S.spendShard(playerFighter);
+        paintHud();
+        return { miss: true };
+      }
+      if (bot.team === TEAM_A) return { friendly: true };
+      const dmg = S.spendShard(playerFighter);
+      if (!dmg) return { noShards: true };
+      const out = S.damage(bot.fighter, dmg, { bypass: true });
+      if (out.killed) creditKill(bot, TEAM_A);
+      showToast("SHARD " + dmg + " — SHIELD IGNORED");
+      paintHud();
+      return out;
+    }
+
+    function playerShardMiss() {
+      S.spendShard(playerFighter);
+      paintHud();
+    }
+
+    // ---- bot AI -----------------------------------------------------------
+    function resolveCollision(p) {
+      const r = 0.36;
+      for (const c of colliders) {
+        if (c.max.y <= p.y + 0.3) continue; // a box we are standing on top of
+        if (c.min.y >= p.y + 1.7) continue;
+        if (p.x < c.min.x - r || p.x > c.max.x + r || p.z < c.min.z - r || p.z > c.max.z + r) continue;
+        const dxMin = p.x - (c.min.x - r);
+        const dxMax = (c.max.x + r) - p.x;
+        const dzMin = p.z - (c.min.z - r);
+        const dzMax = (c.max.z + r) - p.z;
+        const m = Math.min(dxMin, dxMax, dzMin, dzMax);
+        if (m === dxMin) p.x -= m;
+        else if (m === dxMax) p.x += m;
+        else if (m === dzMin) p.z -= m;
+        else p.z += m;
+      }
+      p.x = Math.max(-21.5, Math.min(21.5, p.x));
+      p.z = Math.max(-21.5, Math.min(21.5, p.z));
+      p.y = 0;
+    }
+
+    const BLOCKER = /^(wall|tower|step|stairLanding|catwalk|crate|cover|ledge|pillar|ramp|rock|tunnel)/;
+    const losRay = new BABYLON.Ray(new BABYLON.Vector3(), new BABYLON.Vector3(0, 0, 1), BOT_RANGE);
+    function clearLine(from, to, distance) {
+      const dir = to.subtract(from);
+      const len = dir.length();
+      if (len < 0.01) return true;
+      losRay.origin.copyFrom(from);
+      losRay.direction.copyFrom(dir.scale(1 / len));
+      losRay.length = distance;
+      const hit = scene.pickWithRay(losRay, (m) => !!m.isPickable && BLOCKER.test(m.name || ""));
+      return !hit || !hit.hit;
+    }
+
+    const tmp = new BABYLON.Vector3();
+
+    function botThink(bot, dt) {
+      if (!bot.alive) {
+        bot.respawn -= dt;
+        if (bot.respawn <= 0) {
+          const index = bots.indexOf(bot);
+          resetBot(bot, index);
+        }
+        return;
+      }
+
+      S.tick(bot.fighter, dt);
+
+      // Nearest living enemy: the player for team B, a bot for team A.
+      let best = null;
+      let bestDist = Infinity;
+      const candidates = [];
+      if (bot.team === TEAM_B) candidates.push({ pos: player.state.pos, player: true });
+      for (const other of bots) if (other.alive && other.team !== bot.team) candidates.push({ pos: other.pos, bot: other });
+      for (const c of candidates) {
+        const d = tmp.copyFrom(c.pos).subtract(bot.pos).length();
+        if (d < bestDist) { bestDist = d; best = c; }
+      }
+      if (!best) return;
+
+      const toward = new BABYLON.Vector3(best.pos.x - bot.pos.x, 0, best.pos.z - bot.pos.z);
+      const dist = toward.length() || 1e-3;
+      toward.scaleInPlace(1 / dist);
+
+      // Hold a mid-range band: close the gap, back off when crowded, strafe.
+      const speed = BOT_SPEED * bot.fighter.core.speed;
+      const move = new BABYLON.Vector3();
+      if (dist > 15) move.copyFrom(toward);
+      else if (dist < 6) move.copyFrom(toward).scaleInPlace(-1);
+      else {
+        bot.strafeTimer -= dt;
+        if (bot.strafeTimer <= 0) { bot.strafe *= -1; bot.strafeTimer = 1.6 + Math.random(); }
+        move.set(toward.z * bot.strafe, 0, -toward.x * bot.strafe).scaleInPlace(0.85);
+      }
+      bot.pos.addInPlace(move.scaleInPlace(speed * dt));
+      resolveCollision(bot.pos);
+
+      // Face the target.
+      const want = Math.atan2(toward.x, toward.z);
+      let diff = want - bot.yaw;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      bot.yaw += diff * (1 - Math.exp(-10 * dt));
+      bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(bot.yaw, 0, 0);
+
+      // Shield bubble reads as an outline: bright while up, faint when broken.
+      const pct = bot.fighter.shield / bot.fighter.maxShield;
+      bot.shieldMesh.visibility = bot.fighter.broken ? 0.05 : 0.12 + 0.22 * pct;
+      bot.crystal.setEnabled(bot.fighter.shards > 0);
+      if (bot.fighter.shards > 0) bot.crystal.rotation.y += dt * 2.4;
+
+      // Fire.
+      bot.fireTimer -= dt;
+      if (bot.fireTimer > 0 || dist > BOT_RANGE) return;
+      bot.fireTimer = 0.26 + Math.random() * 0.18;
+      const eye = new BABYLON.Vector3(bot.pos.x, 1.45, bot.pos.z);
+      const aim = new BABYLON.Vector3(best.pos.x, 1.2, best.pos.z);
+      if (!clearLine(eye, aim, dist)) return;
+      if (Math.abs(diff) > 1.1) return;
+
+      const shard = bot.fighter.shards > 0 && Math.random() < 0.5;
+      if (shard) {
+        const dmg = S.spendShard(bot.fighter);
+        if (best.player) hurtPlayer(dmg, bot.fighter);
+        else if (dmg) {
+          const out = S.damage(best.bot.fighter, dmg, { bypass: true });
+          if (out.killed) creditKill(best.bot, bot.team);
+        }
+      } else {
+        const hit = 0.62 + 0.25 * (dist < 12 ? 1 : 0);
+        if (Math.random() > hit) return;
+        if (best.player) hurtPlayer(BOT_DAMAGE, bot.fighter);
+        else {
+          const out = S.damage(best.bot.fighter, BOT_DAMAGE, { direct: true });
+          if (out.absorbed > 0) S.leech(bot.fighter, out.absorbed);
+          if (out.earned > 0) bot.fighter.shards += out.earned;
+          if (out.killed) creditKill(best.bot, bot.team);
+        }
+      }
+    }
+
+    // ---- HUD --------------------------------------------------------------
+    function paintHud() {
+      const f = playerFighter;
+      if (el.core) el.core.textContent = f.core.name;
+      if (el.tier) el.tier.textContent = f.core.tier;
+      if (el.shield) el.shield.style.width = Math.round((f.shield / f.maxShield) * 100) + "%";
+      if (el.hp) el.hp.style.width = Math.round((f.hp / f.maxHp) * 100) + "%";
+      if (el.shards) el.shards.textContent = String(f.shards);
+      if (el.scoreA) el.scoreA.textContent = String(score[TEAM_A]);
+      if (el.scoreB) el.scoreB.textContent = String(score[TEAM_B]);
+      if (el.root) el.root.style.setProperty("--core", f.core.color);
+      if (el.state) el.state.textContent = f.broken ? "SHIELD DOWN" : "SHIELD UP";
+    }
+
+    // ---- frame ------------------------------------------------------------
+    function update(dt) {
+      const playing = !!window.__spGameStarted;
+      // Leaving for the lobby abandons the round; coming back starts a fresh one.
+      if (!playing) {
+        if (started) { started = false; restartIn = 0; }
+        return;
+      }
+      if (!started) {
+        restartIn -= dt;
+        if (restartIn <= 0) startMatch();
+        return;
+      }
+
+      if (toastTimer > 0) {
+        toastTimer -= dt;
+        if (toastTimer <= 0 && el.toast) el.toast.classList.remove("on");
+      }
+      if (playerDown > 0) playerDown -= dt;
+
+      clock += dt;
+      S.tick(playerFighter, dt);
+
+      // The halo is the player's own "Shard active" tell.
+      const pos = player.state.pos;
+      halo.setEnabled(playerFighter.shards > 0);
+      if (playerFighter.shards > 0) {
+        halo.position.set(pos.x, pos.y + 2.15, pos.z);
+        halo.rotation.y += dt * 2.4;
+      }
+
+      for (const bot of bots) botThink(bot, dt);
+      paintHud();
+    }
+
+    function botOf(mesh) {
+      for (let n = mesh; n; n = n.parent) {
+        if (n.metadata && n.metadata.bot) return n.metadata.bot;
+      }
+      return null;
+    }
+
+    return {
+      update, botOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
+      startMatch,
+      state: () => ({
+        started,
+        clock: +clock.toFixed(1),
+        score: score.slice(),
+        core: playerCoreKey,
+        shield: Math.round(playerFighter.shield),
+        hp: Math.round(playerFighter.hp),
+        shards: playerFighter.shards,
+        bots: bots.map((b) => ({
+          id: b.id, team: b.team, core: b.fighter.core.key,
+          shield: Math.round(b.fighter.shield), hp: Math.round(b.fighter.hp),
+          shards: b.fighter.shards, alive: b.alive,
+          pos: [+b.pos.x.toFixed(2), +b.pos.y.toFixed(2), +b.pos.z.toFixed(2)],
+        })),
+      }),
+    };
+  }
+
+  window.createBattle = create;
+})();

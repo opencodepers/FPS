@@ -26,13 +26,29 @@ duplicate or reword the skills.
 ## Project facts
 
 - No build step. `index.html` + `js/*.js`, must work over `file://`:
-  the character GLB is base64-embedded in `assets/quaternius-mannequin.js`.
+  `assets/quaternius-mannequin.js` holds `game-ready/character_rifle.glb`
+  (4.73 MB, 47 clips) as base64. Despite the filename it is the rifle
+  character, not `quaternius_mannequin.glb` (3.23 MB, 46 clips).
 - Dev server: `node server.mjs` -> http://localhost:5173 (no-store).
+- Project name: **Shatter Sling** (brand shown as one word, `SHATTER` white +
+  `SLING` violet). The old name was Shatter Point; no path or ID uses it.
 - Verify: `node tools/test-controller.cjs` (69 checks) + `node --check js/*.js`.
+- Lobby: `js/showcase.js` builds a ~15-mesh unlit stage at the spawn point and
+  drives the hero camera; it disables the arena and battle meshes while the menu
+  is open and restores only the ones that were visible. Lobby DOM/CSS lives in
+  `index.html` (`#sp-lobby`) and `css/menu.css`. Core stats in the lobby read
+  straight from `window.Shards.CORES`, so keep them derived, never hard-coded.
+  The lobby camera is applied after `player.update()` in `js/main.js`, or the
+  spring arm overwrites it.
+- Shield/Shard mode: rules live in `js/shields.js` (pure, no Babylon, no DOM);
+  bots + HUD in `js/battle.js`. Verify with `node tools/test-shards.cjs`
+  (29 checks). Local 3v3 only — there is no netcode and no server.
 - Character: `game-ready/character_rifle.glb` is generated. Never hand-edit it;
   regenerate with
   `"/c/Program Files/Blender Foundation/Blender 5.3/blender.exe" --background --factory-startup --python tools/blender/fit_rifle.py`
-  then repack `assets/quaternius-mannequin.js` from it.
+  then repack `assets/quaternius-mannequin.js` from it. The embedded copy is
+  byte-identical to `character_rifle.glb`, so a repack is required after every
+  regeneration or `file://` keeps serving the old character.
 - Aim-run body motion is baked into the GLB as `Aim_Run_Loop`; the engine
   cross-fades to it from the frozen aim pose (`js/animations.js`).
 - Rifle placement lives in `tools/blender/fit_rifle.py`: `RIFLE_NUDGE` is a

@@ -2,8 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Arena Test — Babylon</title>
+<title>Shatter Sling — Shield Core Arena</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M19 1 7 18h7l-2 13 12-18h-7z' fill='%23b58aff'/%3E%3C/svg%3E">
 <style>
   :root { --ink:#17191f; --blue:#3298f5; --dim:#8d97a8; --line:rgba(255,255,255,.14); --ok:#5ad07f; --air:#f0b54a; }
   * { box-sizing:border-box; }
@@ -54,22 +55,22 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=1">
+  <link rel="stylesheet" href="css/menu.css?v=2">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
-<div id="sp-loading" class="sp-screen">
-  <div class="sp-load-brand">SHATTER <span>POINT</span></div>
-  <div class="sp-load-sub">SHATTERED VIOLET GAMES</div>
+<div id="sp-loading">
+  <div class="sp-load-brand">SHATTER<span>SLING</span></div>
+  <div class="sp-load-sub">SEASON 01 · THE FRACTURE</div>
   <div class="sp-load-bottom">
     <div class="sp-load-line"><span id="sp-load-status">INITIALISING SYSTEMS</span><span id="sp-load-percent">0%</span></div>
     <div class="sp-track"><div id="sp-load-fill"></div></div>
     <p>PREPARING THE BATTLEFIELD</p>
   </div>
 </div>
-<div id="sp-lobby" class="sp-screen" hidden>
+<div id="sp-lobby" hidden>
   <header class="sp-header">
-    <div class="sp-logo">SHATTER<span>POINT</span></div>
+    <div class="sp-logo">SHATTER<span>SLING</span></div>
     <nav class="sp-nav">
       <button class="is-active" data-tab="play">PLAY</button>
       <button data-tab="locker">LOCKER</button>
@@ -78,55 +79,95 @@
     </nav>
     <div class="sp-account"><span class="sp-avatar">P</span><span><b>PLAYER ONE</b><small>LEVEL 01 · RECRUIT</small></span></div>
   </header>
+
   <section class="sp-home sp-page is-active" data-page="play">
-    <aside class="sp-play-panel">
-      <div class="sp-kicker">SEASON 01 / THE FRACTURE</div>
-      <div class="sp-queue-label">CURRENT EXPERIENCE</div>
-      <div class="sp-selected-mode"><small>STANDARD PLAYLIST</small><strong>BATTLE<br>ROYALE</strong><span>SOLO · THIRD PERSON</span></div>
-      <button id="sp-modes" class="sp-change-mode">CHANGE MODE <span>＋</span></button>
-      <button id="sp-start" class="sp-primary" disabled>LOADING GAME...</button>
-      <div class="sp-play-note">MATCHMAKING REGION <b>AUTO (EU)</b></div>
+    <aside class="sp-brief">
+      <div class="sp-chapter">CHAPTER 01 · THE FRACTURE</div>
+      <h2 class="sp-season">SEASON <b>01</b></h2>
+      <button id="sp-quests" class="sp-quests">NEW QUESTS!<span>03 READY</span></button>
+
+      <div class="sp-core-label">SHIELD CORE <b id="sp-core-readout">AEGIS</b></div>
+      <div class="sp-core-list" id="sp-cores">
+        <button class="sp-core" data-core="fracture" data-blurb="Breaks fast, floods you with weak charges."><b>FRACTURE</b><small>FRAGILE · 3 WEAK</small></button>
+        <button class="sp-core is-active" data-core="aegis" data-blurb="Standard rebuild, two charges per break."><b>AEGIS</b><small>BALANCED · 2</small></button>
+        <button class="sp-core" data-core="bastion" data-blurb="Huge shield, slow legs, one devastating charge."><b>BASTION</b><small>HEAVY · 1 HUGE</small></button>
+        <button class="sp-core" data-core="siphon" data-blurb="No passive rebuild: drain enemies to refill."><b>SIPHON</b><small>REACTIVE · LEECH</small></button>
+      </div>
+      <p class="sp-core-blurb" id="sp-core-blurb">Standard rebuild, two charges per break.</p>
+      <div class="sp-core-stats">
+        <div><small>SHIELD</small><b id="sp-stat-shield">70</b></div>
+        <div><small>REBUILD</small><b id="sp-stat-rebuild">15/s</b></div>
+        <div><small>SHARDS / BREAK</small><b id="sp-stat-shards">2</b></div>
+        <div><small>SHARD DAMAGE</small><b id="sp-stat-dmg">45</b></div>
+      </div>
     </aside>
+
     <div class="sp-operator-caption"><small>OPERATOR // 001</small><strong>READY FOR DEPLOYMENT</strong></div>
+
     <div class="sp-party">
-      <div class="sp-party-title">YOUR SQUAD <span>01 / 04</span></div>
+      <div class="sp-party-title">YOUR SQUAD <span>01 / 03</span></div>
       <div class="sp-party-slot"><b>01</b><span>PLAYER ONE<small>PARTY LEADER</small></span><i>READY</i></div>
-      <div class="sp-party-slot empty"><b>02</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
-      <div class="sp-party-slot empty"><b>03</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
-      <div class="sp-party-slot empty"><b>04</b><span>OPEN SLOT<small>INVITE A FRIEND</small></span><i>+</i></div>
+      <div class="sp-party-slot empty"><b>02</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
+      <div class="sp-party-slot empty"><b>03</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
+    </div>
+
+    <div class="sp-deploy">
+      <small>STANDARD PLAYLIST</small>
+      <strong>SHATTER<br>SLING</strong>
+      <span>3 V 3 · SHIELD CORES · LOCAL</span>
+      <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
+      <div class="sp-play-note">MATCHMAKING REGION <b>AUTO (EU)</b></div>
     </div>
   </section>
-  <section class="sp-page sp-subpage" data-page="modes">
-    <div class="sp-page-title"><small>SELECT YOUR EXPERIENCE</small><h2>GAME MODES</h2></div>
-    <div class="sp-mode-list">
-      <button class="sp-mode" data-mode="Battle Royale"><small>01 / LAST PLAYER STANDING</small><b>BATTLE ROYALE</b><span>Drop in. Scavenge. Survive.</span><i>SELECT →</i></button>
-      <button class="sp-mode" data-mode="Squads"><small>02 / TEAM PLAY</small><b>SQUADS</b><span>Fight together. Make it out together.</span><i>SELECT →</i></button>
-      <button class="sp-mode" data-mode="Arena"><small>03 / COMPETITIVE</small><b>ARENA</b><span>Pure combat. Prove your skill.</span><i>SELECT →</i></button>
-    </div>
-    <button class="sp-back">← BACK</button>
-  </section>
+
   <section class="sp-page sp-subpage" data-page="locker">
     <div class="sp-page-title"><small>PLAYER CUSTOMISATION</small><h2>LOCKER</h2></div>
-    <div class="sp-feature-list"><div><small>01 / CHARACTER</small><b>OPERATORS</b><p>Choose your fighter and customise your appearance.</p></div><div><small>02 / EQUIPMENT</small><b>WEAPONS</b><p>Manage your weapon loadout and appearance.</p></div><div><small>03 / PERSONAL</small><b>EMOTES & BANNERS</b><p>Make your identity yours.</p></div></div>
+    <div class="sp-feature-list">
+      <div><small>01 / CHARACTER</small><b>OPERATORS</b><p>The rifle operator is the only body in this build.</p></div>
+      <div><small>02 / EQUIPMENT</small><b>WEAPONS</b><p>One rifle, one shield core, one Shard shot.</p></div>
+      <div><small>03 / PERSONAL</small><b>EMOTES &amp; BANNERS</b><p>Cosmetics are not wired up yet.</p></div>
+    </div>
     <button class="sp-back">← BACK</button>
   </section>
+
   <section class="sp-page sp-subpage" data-page="store">
     <div class="sp-page-title"><small>ROTATING COLLECTION</small><h2>ITEM STORE</h2></div>
-    <div class="sp-feature-list"><div><small>FEATURED COLLECTION</small><b>THE FRACTURE</b><p>Seasonal cosmetics and operator styles.</p></div><div><small>WEAPON COLLECTION</small><b>VIOLET STRIKE</b><p>Distinctive finishes for your equipment.</p></div><div><small>COMING SOON</small><b>NEW ARRIVALS</b><p>More items will appear here.</p></div></div>
+    <div class="sp-feature-list">
+      <div><small>SEASONAL</small><b>THE FRACTURE</b><p>Nothing for sale: every core is unlocked.</p></div>
+      <div><small>WEAPON COLLECTION</small><b>VIOLET STRIKE</b><p>The Shard finish is the default.</p></div>
+      <div><small>COMING SOON</small><b>NEW ARRIVALS</b><p>This screen is a placeholder.</p></div>
+    </div>
     <button class="sp-back">← BACK</button>
   </section>
+
   <section class="sp-page sp-subpage" data-page="quests">
     <div class="sp-page-title"><small>PROGRESSION</small><h2>CHALLENGES</h2></div>
-    <div class="sp-feature-list"><div><small>DAILY / 500 XP</small><b>SHARP SHOOTER</b><p>Get five eliminations in any mode.</p></div><div><small>DAILY / 750 XP</small><b>ON THE MOVE</b><p>Travel 2,000 metres in a match.</p></div><div><small>WEEKLY / 1,000 XP</small><b>VICTORY CALL</b><p>Win a Battle Royale match.</p></div></div>
+    <div class="sp-feature-list">
+      <div><small>DAILY / 500 XP</small><b>SHARP SHOOTER</b><p>Break five enemy shields in one match.</p></div>
+      <div><small>DAILY / 750 XP</small><b>ON THE MOVE</b><p>Travel 2,000 metres in a single match.</p></div>
+      <div><small>WEEKLY / 1,000 XP</small><b>VICTORY CALL</b><p>Win a round of Shatter Sling.</p></div>
+    </div>
     <button class="sp-back">← BACK</button>
   </section>
-  <footer class="sp-footer"><div class="sp-level"><b>01</b><span>PLAYER ONE<small>0 / 10,000 XP</small><i><em></em></i></span></div><div class="sp-footer-challenge"><small>DAILY OBJECTIVE</small><b>FIRST DEPLOYMENT</b></div><div class="sp-season"><small>CURRENT SEASON</small><b>THE FRACTURE</b></div></footer>
+
+  <footer class="sp-footer">
+    <div class="sp-level"><b>01</b><span>PLAYER ONE<small>0 / 10,000 XP</small><i><em></em></i></span></div>
+    <div class="sp-footer-challenge"><small>DAILY OBJECTIVE</small><b>FIRST DEPLOYMENT</b></div>
+    <div class="sp-season-tag"><small>CURRENT SEASON</small><b>THE FRACTURE</b></div>
+  </footer>
 </div>
-<div id="sp-pause" class="sp-screen" hidden>
-  <div class="sp-pause-box"><small>SHATTER POINT</small><h2>PAUSED</h2><button id="sp-resume" class="sp-primary">RETURN TO GAME</button><button id="sp-main-menu" class="sp-secondary">MAIN MENU</button></div>
+
+<div id="sp-pause" hidden>
+  <div class="sp-pause-box">
+    <small>SHATTER SLING</small>
+    <h2>PAUSED</h2>
+    <button id="sp-resume" class="sp-primary">RETURN TO GAME</button>
+    <button id="sp-main-menu" class="sp-secondary">MAIN MENU</button>
+  </div>
 </div>
+
 <div id="hud">
-  <h1>ARENA <b>TEST</b></h1>
+  <h1>SHATTER <b>SLING</b></h1>
   <div class="meta">
     <div>SPEED <span id="mSpeed">0.0</span></div>
     <div>STATE <span id="mState">idle</span></div>
@@ -139,7 +180,19 @@
   <div class="keys">
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> WALK &middot; <kbd>SHIFT</kbd> SPRINT<br>
     <kbd>SPACE</kbd> JUMP &middot; <kbd>R</kbd> RESET &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
-    <kbd>F</kbd> + <kbd>LMB</kbd> SHOOT &middot; MOUSE LOOK &middot; <kbd>ESC</kbd> RELEASE
+    <kbd>F</kbd> + <kbd>LMB</kbd> SHOOT &middot; <kbd>Q</kbd> SHARD SHOT<br>
+    MOUSE LOOK &middot; <kbd>ESC</kbd> RELEASE
+  </div>
+</div>
+<div id="battle-hud">
+  <div class="bh-top"><b id="bh-core-name">AEGIS</b><span id="bh-core-tier">BALANCED</span><i id="bh-state">SHIELD UP</i></div>
+  <div class="bh-bars">
+    <div class="bh-bar bh-shield"><i id="bh-shield-fill"></i></div>
+    <div class="bh-bar bh-hp"><i id="bh-hp-fill"></i></div>
+  </div>
+  <div class="bh-bottom">
+    <span class="bh-shards"><b id="bh-shard-count">0</b> SHARDS <kbd>Q</kbd></span>
+    <span class="bh-score"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
   </div>
 </div>
 <div id="crosshair" class="hidden"></div>
@@ -153,12 +206,15 @@
 <script src="vendor/babylon.glTF2FileLoader.js"></script>
 <script src="assets/quaternius-mannequin.js?v=3"></script>
 <script src="js/world.js?v=3"></script>
-<script src="js/controller.js?v=15"></script>
+<script src="js/controller.js?v=16"></script>
 <script src="js/animations.js?v=28"></script>
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=1"></script>
-<script src="js/weapon.js?v=7"></script>
-<script src="js/main.js?v=80"></script>
-<script src="js/menu.js?v=1"></script>
+<script src="js/shields.js?v=1"></script>
+<script src="js/battle.js?v=2"></script>
+<script src="js/showcase.js?v=1"></script>
+<script src="js/weapon.js?v=8"></script>
+<script src="js/main.js?v=82"></script>
+<script src="js/menu.js?v=2"></script>
 </body>
 </html>
