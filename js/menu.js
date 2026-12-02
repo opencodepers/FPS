@@ -54,7 +54,7 @@
       const name = document.createElement("b");
       name.textContent = String(room.code).toUpperCase();
       const count = document.createElement("span");
-      count.textContent = room.players + " / " + room.max;
+      count.textContent = room.players + " / " + room.max + (room.rounds ? " · " + room.rounds + " R" : "");
       row.append(name, count);
       row.addEventListener("click", () => {
         selectedRoom = room.code;
@@ -148,7 +148,7 @@
     // server picked in the lobby list and let bots fill the spare seats.
     if (window.__net && window.__net.join) {
       if (mode === "duel") window.__net.join("duel", "duel");
-      else window.__net.join(window.__spRoom || selectedRoom);
+      else window.__net.join(window.__spRoom || selectedRoom, "arena", { rounds: window.__spRounds || 0 });
     }
     window.__spGameStarted = true;
     document.body.classList.add("sp-playing");
@@ -165,6 +165,18 @@
   document.querySelectorAll(".sp-back").forEach(button => button.addEventListener("click", () => showPage("play")));
   start.addEventListener("click", () => beginGame());
   document.getElementById("sp-duel")?.addEventListener("click", () => beginGame("duel"));
+
+  // Custom room: the name is the channel, the rounds ride along in presence so
+  // everyone who joins plays the host's target score.
+  document.getElementById("sp-create")?.addEventListener("click", () => {
+    const nameEl = document.getElementById("sp-room-name");
+    const roundsEl = document.getElementById("sp-rounds");
+    const code = String((nameEl && nameEl.value) || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12) || "main";
+    const n = Math.max(1, Math.min(99, Math.round(Number(roundsEl && roundsEl.value) || 15)));
+    window.__spRoom = code;
+    window.__spRounds = n;
+    beginGame();
+  });
   document.getElementById("sp-resume").addEventListener("click", () => {
     pause.hidden = true;
     if (canvas.requestPointerLock) canvas.requestPointerLock();

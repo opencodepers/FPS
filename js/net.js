@@ -58,7 +58,7 @@
     const client = lib.createClient(cfg.url, cfg.anonKey, { realtime: { params: { eventsPerSecond: 30 } } });
     const myId = newId();
     const myName = (param("name") || "OPERATOR").slice(0, 14);
-    const myTeam = teamOf(myId);
+    let myTeam = teamOf(myId);
     const el = document.getElementById("mp-status");
     const remotes = new Map();
     let room = clean(param("mp")) || null;
@@ -68,6 +68,7 @@
     let online = 0;
     let sendIn = 0;
     let duelStart = 0;           // epoch ms both clients derive from presence
+    let rounds = 0;              // room's target score; 0 = default 15
     const duelEl = document.getElementById("duel-status");
 
     // ---- shared character asset -------------------------------------------
@@ -317,10 +318,21 @@
           counts.set(code, (counts.get(code) || 0) + 1);
         }
       }
+      // Rounds per room come from the same presence entries, so the list can say
+      // how long a match runs before anyone joins it.
+      const target = new Map();
+      for (const key of Object.keys(state)) {
+        for (const meta of state[key] || []) {
+          const code = clean(meta && meta.room);
+          if (!code) continue;
+          const n = Math.round(Number(meta && meta.rounds)) || 0;
+          if (n > 0) target.set(code, n);
+        }
+      }
       const rooms = [];
       for (const [code, players] of counts) {
         if (players >= MAX_PLAYERS) continue;   // full rooms are not offered
-        rooms.push({ code, players, max: MAX_PLAYERS });
+        rooms.push({ code, players, max: MAX_PLAYERS, rounds: target.get(code) || 0 });
       }
       rooms.sort((a, b) => b.players - a.players || a.code.localeCompare(b.code));
       return rooms;
@@ -343,7 +355,11 @@
 
     function onState(p) {
       if (!p || p.id === myId || !Array.isArray(p.p)) return;
-      const team = p.team === myTeam ? 0 : 1;
+      // 0 = my side (friendly), 1 = opponent. Battle treats the local player as
+      // side A. In a duel everyone else is an opponent: any scheme that split
+      // sides by join order put the two players on the same team and blocked
+      // every hit as friendly fire.
+      const team = mode === "duel" ? 1 : (p.team === myTeam ? 0 : 1);
       const remote = remotes.get(p.id) || addAvatar(p, team);
       remote.team = team;
       remote.want.set(p.p[0], p.p[1], p.p[2]);
@@ -358,11 +374,13 @@
       if (remote.root.isEnabled() !== show) remote.root.setEnabled(show);
     }
 
-    function join(next, nextMode) {
+    function join(next, nextMode, opts) {
       const code = clean(next);
       if (!code) return;
       connectLobby();
       mode = nextMode === "duel" ? "duel" : "arena";
+      const wantRounds = Math.round(Number((opts && opts.rounds) || 0));
+      if (wantRounds > 0) rounds = Math.max(1, Math.min(99, wantRounds));
       if (code === room && channel) {
         refreshSeats();
         return;
@@ -389,18 +407,33 @@
         for (const remote of [...remotes.values()]) {
           if (!keys.includes(String(remote.id))) kill(remote);
         }
+        // Whoever set rounds owns them: every client adopts the same target.
+        let roomRounds = 0;
+        for (const key of keys) {
+          for (const meta of state[key] || []) roomRounds = Math.max(roomRounds, Math.round(Number(meta && meta.rounds)) || 0);
+        }
+        if (roomRounds > 0 && roomRounds !== rounds) {
+          rounds = roomRounds;
+          channel.track({ name: myName, joinedAt: Date.now(), rounds });
+        }
+        if (battle.setTargetScore) battle.setTargetScore(rounds || 15);
+        if (mode === "duel") {
+          myTeam = 0;
+          for (const remote of remotes.values()) remote.team = 1;
+        }
         refreshSeats();
         updateDuel();
         paint();
       });
       channel.subscribe((status) => {
         if (status === "SUBSCRIBED") {
-          channel.track({ name: myName, joinedAt: Date.now() });
+          channel.track({ name: myName, joinedAt: Date.now(), rounds });
           refreshSeats();
           paint();
         }
       });
-      if (lobby) lobby.track({ room, name: myName });
+      if (lobby) lobby.track({ room, rounds, name: myName });
+      if (battle.setTargetScore) battle.setTargetScore(rounds || 15);
       paint();
     }
 
@@ -488,10 +521,12 @@
         connected: !!channel,
         room: room || null,
         mode,
+        rounds,
         online,
         team: myTeam,
         transport: "supabase",
         players: remotes.size,
+        teams: [...remotes.values()].map((r) => ({ id: r.id, team: r.team })),
         duel: {
           waiting: mode === "duel" && online < 2,
           fighting: mode === "duel" && duelStart > 0 && Date.now() >= duelStart,

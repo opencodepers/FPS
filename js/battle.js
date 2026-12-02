@@ -174,6 +174,8 @@
 
     // ---- match state ------------------------------------------------------
     let started = false;
+    // Rooms can pick their own target score (lobby: CREATE ROOM + rounds).
+    let scoreToWin = SCORE_TO_WIN;
     let restartIn = 0;
     let score = [0, 0];
     let clock = 0;
@@ -231,7 +233,7 @@
       bot.alive = false;
       bot.respawn = RESPAWN;
       bot.root.setEnabled(false);
-      if (score[killerTeam] >= SCORE_TO_WIN) endMatch(killerTeam);
+      if (score[killerTeam] >= scoreToWin) endMatch(killerTeam);
     }
 
     function hurtPlayer(amount, shooterFighter) {
@@ -305,7 +307,7 @@
       }
       if (out.killed) {
         score[TEAM_A] += 1;
-        if (score[TEAM_A] >= SCORE_TO_WIN) endMatch(TEAM_A);
+        if (score[TEAM_A] >= scoreToWin) endMatch(TEAM_A);
         showToast("ENEMY OPERATOR SHATTERED");
       }
       if (window.__net) window.__net.sendHit(remote.id, amount, false);
@@ -325,7 +327,7 @@
       const out = S.damage(remote.fighter, dmg, { bypass: true });
       if (out.killed) {
         score[TEAM_A] += 1;
-        if (score[TEAM_A] >= SCORE_TO_WIN) endMatch(TEAM_A);
+        if (score[TEAM_A] >= scoreToWin) endMatch(TEAM_A);
       }
       if (window.__net) window.__net.sendHit(remote.id, dmg, true);
       showToast("SHARD " + dmg + " — SHIELD IGNORED");
@@ -547,6 +549,10 @@
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
       playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans,
+      setTargetScore: (n) => {
+        const v = Math.round(Number(n));
+        if (Number.isFinite(v) && v > 0) scoreToWin = Math.max(1, Math.min(99, v));
+      },
       local: () => ({
         shield: Math.round(playerFighter.shield),
         hp: Math.round(playerFighter.hp),
@@ -556,6 +562,7 @@
       startMatch,
       state: () => ({
         started,
+        target: scoreToWin,
         clock: +clock.toFixed(1),
         score: score.slice(),
         core: playerCoreKey,

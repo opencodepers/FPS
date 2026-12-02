@@ -284,3 +284,16 @@ body:not(.sp-playing) #status{display:none!important}
 #duel-status:not(.go){font-size:26px;letter-spacing:3px;color:var(--violet)}
 #duel-status.go{animation:duelPop .5s ease-out}
 @keyframes duelPop{from{transform:scale(.82);opacity:.2}to{transform:scale(1);opacity:1}}
+
+/* Custom room: name, target score, create. */
+.sp-newroom{display:grid;grid-template-columns:1fr auto;gap:5px;margin:0 0 10px}
+.sp-newroom input{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
+  color:#fff;padding:7px 8px;font:800 9px var(--body);letter-spacing:1.2px;min-width:0}
+.sp-newroom input::placeholder{color:var(--muted)}
+.sp-newroom .sp-rounds{display:flex;align-items:center;gap:5px;font:800 7px var(--body);
+  letter-spacing:1.1px;color:var(--muted)}
+.sp-newroom .sp-rounds input{width:52px;text-align:center;padding:6px 2px}
+.sp-newroom button{grid-column:1 / -1;padding:7px 8px;cursor:pointer;background:transparent;
+  border:1px solid rgba(181,138,255,.45);color:var(--violet);
+  font:italic 800 10px var(--display);letter-spacing:1.6px}
+.sp-newroom button:hover{background:rgba(181,138,255,.16)}
