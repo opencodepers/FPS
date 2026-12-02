@@ -172,7 +172,7 @@
     const nameEl = document.getElementById("sp-room-name");
     const roundsEl = document.getElementById("sp-rounds");
     const code = String((nameEl && nameEl.value) || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12) || "main";
-    const n = Math.max(1, Math.min(99, Math.round(Number(roundsEl && roundsEl.value) || 15)));
+    const n = Math.max(1, Math.min(9, Math.round(Number(roundsEl && roundsEl.value) || 3)));
     window.__spRoom = code;
     window.__spRounds = n;
     beginGame();

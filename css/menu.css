@@ -187,6 +187,7 @@ body:not(.sp-playing) #battle-hud{opacity:0}
 #battle-hud .bh-score{display:flex;align-items:center;gap:6px;font-size:9px;color:#e9edf5}
 #battle-hud .bh-score b{font:italic 800 15px var(--display)}
 #battle-hud .bh-score em{font-style:normal;color:#6f6b7a}
+#battle-hud .bh-round{color:var(--violet);font-size:7px;letter-spacing:1.4px}
 
 /* ---- Match-only furniture -------------------------------------------- */
 body:not(.sp-playing) #hud,

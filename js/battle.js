@@ -16,7 +16,7 @@
   const BOT_DAMAGE = 9;
   const BOT_SPEED = 3.4;
   const RESPAWN = 4;
-  const SCORE_TO_WIN = 15;
+  const ROUND_POINTS = 10;      // shatters that take a single round
   const SPEED_FLOOR = 0.84;     // keeps the Bastion penalty from feeling broken
 
   const TEAM_HEX = ["#4fc3ff", "#ff6a5a"];
@@ -50,6 +50,7 @@
       shards: document.getElementById("bh-shard-count"),
       scoreA: document.getElementById("bh-team-a"),
       scoreB: document.getElementById("bh-team-b"),
+      round: document.getElementById("bh-round"),
       toast: document.getElementById("toast"),
       state: document.getElementById("bh-state"),
       root: document.getElementById("battle-hud"),
@@ -174,9 +175,12 @@
 
     // ---- match state ------------------------------------------------------
     let started = false;
-    // Rooms can pick their own target score (lobby: CREATE ROOM + rounds).
-    let scoreToWin = SCORE_TO_WIN;
-    let restartIn = 0;
+    // Rooms pick a best-of series length (lobby: CREATE ROOM + rounds).
+    let bestOf = 1;
+    let round = 1;
+    let roundsWon = [0, 0];
+    let pending = 1;              // seconds until the first round / the next one
+    let seriesOver = false;
     let score = [0, 0];
     let clock = 0;
     let toastTimer = 0;
@@ -206,8 +210,18 @@
     }
 
     function startMatch() {
+      seriesOver = false;
+      pending = 0;
+      round = 1;
+      roundsWon = [0, 0];
+      beginRound();
+    }
+
+    // One round: score and every fighter's shield go back to full, so a series
+    // is decided by separate fights instead of one long scoreboard.
+    function beginRound() {
       started = true;
-      restartIn = 0;
+      pending = 0;
       clock = 0;
       score = [0, 0];
       playerCoreKey = (window.__spCore && S.CORES[window.__spCore]) ? window.__spCore : "aegis";
@@ -217,14 +231,27 @@
       if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed));
       if (player.reset) player.reset();
       bots.forEach((bot, i) => resetBot(bot, i));
-      showToast(playerFighter.core.name + " CORE ONLINE");
+      showToast(round > 1 ? "ROUND " + round + " — FIGHT" : playerFighter.core.name + " CORE ONLINE");
       paintHud();
     }
 
-    function endMatch(team) {
+    // A round is won at ROUND_POINTS; the series at a majority of rounds.
+    function roundOver(team) {
+      if (!started) return;
       started = false;
-      restartIn = 6;
-      showToast("TEAM " + (team === TEAM_A ? "A" : "B") + " WINS THE ROUND — RESETTING");
+      roundsWon[team] += 1;
+      const needed = Math.ceil(bestOf / 2);
+      const name = team === TEAM_A ? "A" : "B";
+      if (bestOf <= 1 || roundsWon[team] >= needed) {
+        seriesOver = true;
+        pending = 6;
+        showToast("TEAM " + name + " TAKES THE SERIES " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]);
+      } else {
+        pending = 4;
+        showToast("ROUND " + round + " TO TEAM " + name + " — " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]);
+        round += 1;
+      }
+      paintHud();
     }
 
     // ---- damage routing ---------------------------------------------------
@@ -233,7 +260,7 @@
       bot.alive = false;
       bot.respawn = RESPAWN;
       bot.root.setEnabled(false);
-      if (score[killerTeam] >= scoreToWin) endMatch(killerTeam);
+      if (score[killerTeam] >= ROUND_POINTS) roundOver(killerTeam);
     }
 
     function hurtPlayer(amount, shooterFighter) {
@@ -253,7 +280,7 @@
 
     /** Rifle hit from the player. Returns the shield result for the weapon. */
     function playerHit(bot, amount) {
-      if (!bot || !bot.alive) return { miss: true };
+      if (!started || !bot || !bot.alive) return { miss: true };
       if (bot.team === TEAM_A) return { friendly: true };
       const out = S.damage(bot.fighter, amount, { direct: true });
       if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
@@ -297,7 +324,7 @@
     // the shield/hp current, and the same rules (js/shields.js) score our hit
     // locally. The victim applies the relayed damage to its own fighter.
     function playerHitRemote(remote, amount) {
-      if (!remote || !remote.fighter) return { miss: true };
+      if (!started || !remote || !remote.fighter) return { miss: true };
       if (remote.team === TEAM_A) return { friendly: true };
       const out = S.damage(remote.fighter, amount, { direct: true });
       if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
@@ -307,7 +334,7 @@
       }
       if (out.killed) {
         score[TEAM_A] += 1;
-        if (score[TEAM_A] >= scoreToWin) endMatch(TEAM_A);
+        if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
         showToast("ENEMY OPERATOR SHATTERED");
       }
       if (window.__net) window.__net.sendHit(remote.id, amount, false);
@@ -327,7 +354,7 @@
       const out = S.damage(remote.fighter, dmg, { bypass: true });
       if (out.killed) {
         score[TEAM_A] += 1;
-        if (score[TEAM_A] >= scoreToWin) endMatch(TEAM_A);
+        if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
       }
       if (window.__net) window.__net.sendHit(remote.id, dmg, true);
       showToast("SHARD " + dmg + " — SHIELD IGNORED");
@@ -493,6 +520,11 @@
       if (el.shards) el.shards.textContent = String(f.shards);
       if (el.scoreA) el.scoreA.textContent = String(score[TEAM_A]);
       if (el.scoreB) el.scoreB.textContent = String(score[TEAM_B]);
+      if (el.round) {
+        el.round.textContent = bestOf > 1
+          ? "ROUND " + round + " · BO" + bestOf + "  " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]
+          : "FIRST TO " + ROUND_POINTS;
+      }
       if (el.root) el.root.style.setProperty("--core", f.core.color);
       if (el.state) el.state.textContent = f.broken ? "SHIELD DOWN" : "SHIELD UP";
     }
@@ -502,12 +534,17 @@
       const playing = !!window.__spGameStarted;
       // Leaving for the lobby abandons the round; coming back starts a fresh one.
       if (!playing) {
-        if (started) { started = false; restartIn = 0; }
+        if (started) { started = false; pending = 1; }
         return;
       }
       if (!started) {
-        restartIn -= dt;
-        if (restartIn <= 0) startMatch();
+        if (pending <= 0) return;   // nothing scheduled: sitting in the lobby
+        pending -= dt;
+        if (pending <= 0) {
+          pending = 0;
+          if (seriesOver) startMatch();
+          else beginRound();
+        }
         return;
       }
 
@@ -549,9 +586,11 @@
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
       playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans,
-      setTargetScore: (n) => {
+      setRounds: (n) => {
         const v = Math.round(Number(n));
-        if (Number.isFinite(v) && v > 0) scoreToWin = Math.max(1, Math.min(99, v));
+        if (!Number.isFinite(v) || v <= 0) return;
+        bestOf = Math.max(1, Math.min(9, v));
+        paintHud();
       },
       local: () => ({
         shield: Math.round(playerFighter.shield),
@@ -562,7 +601,12 @@
       startMatch,
       state: () => ({
         started,
-        target: scoreToWin,
+        target: ROUND_POINTS,
+        bestOf,
+        round,
+        roundsWon: roundsWon.slice(),
+        seriesOver,
+        pending: +pending.toFixed(1),
         clock: +clock.toFixed(1),
         score: score.slice(),
         core: playerCoreKey,

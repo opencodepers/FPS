@@ -416,7 +416,7 @@
           rounds = roomRounds;
           channel.track({ name: myName, joinedAt: Date.now(), rounds });
         }
-        if (battle.setTargetScore) battle.setTargetScore(rounds || 15);
+        if (battle.setRounds) battle.setRounds(rounds || 1);
         if (mode === "duel") {
           myTeam = 0;
           for (const remote of remotes.values()) remote.team = 1;
@@ -433,7 +433,7 @@
         }
       });
       if (lobby) lobby.track({ room, rounds, name: myName });
-      if (battle.setTargetScore) battle.setTargetScore(rounds || 15);
+      if (battle.setRounds) battle.setRounds(rounds || 1);
       paint();
     }
 

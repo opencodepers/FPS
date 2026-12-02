@@ -55,7 +55,7 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=5">
+  <link rel="stylesheet" href="css/menu.css?v=6">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -118,7 +118,7 @@
       <div class="sp-rooms" id="sp-rooms" hidden></div>
       <div class="sp-newroom">
         <input id="sp-room-name" maxlength="12" placeholder="ROOM NAME" autocomplete="off" spellcheck="false">
-        <label class="sp-rounds">ROUNDS <input id="sp-rounds" type="number" min="1" max="99" value="15"></label>
+        <label class="sp-rounds" title="Best-of rounds">ROUNDS <input id="sp-rounds" type="number" min="1" max="9" value="3"></label>
         <button id="sp-create" type="button">CREATE</button>
       </div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
@@ -199,6 +199,7 @@
   </div>
   <div class="bh-bottom">
     <span class="bh-shards"><b id="bh-shard-count">0</b> SHARDS <kbd>Q</kbd></span>
+    <span class="bh-round" id="bh-round">FIRST TO 10</span>
     <span class="bh-score"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
   </div>
 </div>
@@ -220,14 +221,14 @@
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
-<script src="js/battle.js?v=5"></script>
+<script src="js/battle.js?v=6"></script>
 <script src="js/showcase.js?v=1"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
-<script src="js/net.js?v=6"></script>
+<script src="js/net.js?v=7"></script>
 <script src="js/weapon.js?v=8"></script>
 <script src="js/grab.js?v=3"></script>
 <script src="js/main.js?v=86"></script>
-<script src="js/menu.js?v=7"></script>
+<script src="js/menu.js?v=8"></script>
 </body>
 </html>
