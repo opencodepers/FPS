@@ -92,6 +92,7 @@
     const table = window.Shards && window.Shards.CORES;
     const core = table && table[button.dataset.core];
     window.__spCore = button.dataset.core;
+    syncLockerCore();
     cores.querySelectorAll("[data-core]").forEach((el) => {
       el.classList.toggle("is-active", el === button);
     });
@@ -124,6 +125,7 @@
 
   // ---- Pages ----------------------------------------------------------------
   function showPage(name) {
+    if (window.__showcase && window.__showcase.setPage) window.__showcase.setPage(name);
     document.querySelectorAll(".sp-page").forEach(el => {
       el.classList.toggle("is-active", el.dataset.page === name);
     });
@@ -187,6 +189,115 @@
     if (!window.__spGameStarted) return;
     pause.hidden = document.pointerLockElement === canvas;
   });
+
+  // ---- Toast, locker, store, clocks -------------------------------------------
+  const toastEl = document.getElementById("sp-toast");
+  let toastTimer = 0;
+  function toast(text) {
+    if (!toastEl) return;
+    toastEl.textContent = text;
+    toastEl.classList.add("is-on");
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => toastEl.classList.remove("is-on"), 2300);
+  }
+
+  function setEquipped(item) {
+    item.parentElement.querySelectorAll(".it").forEach((el) => {
+      el.classList.remove("is-eq");
+      const em = el.querySelector("em");
+      if (em && !el.classList.contains("is-locked")) em.textContent = "EQUIP";
+    });
+    item.classList.add("is-eq");
+    const em = item.querySelector("em");
+    if (em) em.textContent = "EQUIPPED";
+  }
+
+  // The locker's core tab mirrors the pick on the play page, tinted from the same table.
+  function syncLockerCore() {
+    const table = window.Shards && window.Shards.CORES;
+    document.querySelectorAll(".it[data-core]").forEach((item) => {
+      const core = table && table[item.dataset.core];
+      if (core) item.style.setProperty("--tint", core.color);
+      if (item.dataset.core === window.__spCore) setEquipped(item);
+    });
+  }
+
+  document.getElementById("sp-lk-tabs")?.addEventListener("click", (e) => {
+    const tab = e.target.closest("[data-lk]");
+    if (!tab) return;
+    document.querySelectorAll("#sp-lk-tabs button").forEach((b) => b.classList.toggle("is-active", b === tab));
+    document.querySelectorAll(".sp-items[data-lk]").forEach((g) => g.classList.toggle("is-active", g.dataset.lk === tab.dataset.lk));
+  });
+  document.querySelectorAll(".sp-items .it").forEach((item) => {
+    item.addEventListener("click", () => {
+      if (item.classList.contains("is-locked")) { toast("LOCKED · COSMETICS AREN'T LIVE YET"); return; }
+      setEquipped(item);
+      if (item.dataset.core) document.querySelector('#sp-cores [data-core="' + item.dataset.core + '"]')?.click();
+    });
+  });
+  document.querySelectorAll("[data-buy]").forEach((item) => {
+    item.addEventListener("click", () => toast("STORE ISN'T LIVE YET · " + item.dataset.buy));
+  });
+  syncLockerCore();
+
+  const rotateEl = document.getElementById("sp-rotate");
+  const resetEl = document.getElementById("sp-q-reset");
+  function clock() {
+    const now = new Date();
+    const next = new Date(now);
+    next.setHours(24, 0, 0, 0);
+    const s = Math.max(0, Math.floor((next - now) / 1000));
+    const text = [Math.floor(s / 3600), Math.floor(s / 60) % 60, s % 60].map((n) => String(n).padStart(2, "0")).join(":");
+    if (rotateEl) rotateEl.textContent = text;
+    if (resetEl) resetEl.textContent = text;
+  }
+  clock();
+  setInterval(clock, 1000);
+
+  // ---- Loading screen dressing -------------------------------------------------
+  const field = document.getElementById("ld-field");
+  if (field) {
+    const cols = ["#ff8c1a", "#ffb42b", "#fff0da", "#ff6a1f", "#e0568f"];
+    for (let i = 0; i < 80; i++) {
+      const y = Math.random() * 62;
+      const el = document.createElement("i");
+      el.className = "ld-fl";
+      el.style.cssText = "--x:" + (Math.random() * 100).toFixed(1) + "%;--y:" + y.toFixed(1) + "%;--s:" +
+        (8 + (1 - y / 62) * 20 + Math.random() * 6).toFixed(0) + "px;--c:" + cols[Math.floor(Math.random() * cols.length)] +
+        ";--d:" + (2 + Math.random() * 3).toFixed(1) + "s;animation-delay:-" + (Math.random() * 4).toFixed(1) + "s";
+      field.append(el);
+    }
+  }
+  const shards = document.getElementById("ld-shards");
+  if (shards) {
+    const pt = () => Math.round(Math.random() * 100) + "% " + Math.round(Math.random() * 100) + "%";
+    for (let i = 0; i < 16; i++) {
+      const el = document.createElement("i");
+      el.className = "ld-sh";
+      el.style.cssText = "--x:" + (Math.random() * 100).toFixed(0) + "%;--s:" + (14 + Math.random() * 34).toFixed(0) + "px;--d:" +
+        (9 + Math.random() * 9).toFixed(1) + "s;--w:-" + (Math.random() * 14).toFixed(1) + "s;--p1:" + pt() + ";--p2:" + pt() + ";--p3:" + pt();
+      shards.append(el);
+    }
+  }
+  const tipEl = document.getElementById("sp-load-tip");
+  const tips = [
+    "Hold F to raise the rifle, then left click to shoot.",
+    "Press Q to fire a Shard shot.",
+    "Hold R to carry props and fling them.",
+    "Pick a shield core that fits how you play.",
+    "Stuck? Press T to reset your operator.",
+  ];
+  let tipIndex = 0;
+  const tipTimer = setInterval(() => {
+    if (!tipEl || loading.hidden) { clearInterval(tipTimer); return; }
+    tipEl.style.opacity = "0";
+    setTimeout(() => {
+      tipIndex = (tipIndex + 1) % tips.length;
+      tipEl.textContent = tips[tipIndex];
+      tipEl.style.opacity = "1";
+    }, 400);
+  }, 3200);
+  if (tipEl) tipEl.textContent = tips[0];
 
   // ---- Loading --------------------------------------------------------------
   function setReady() {

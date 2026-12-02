@@ -55,43 +55,56 @@
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=6">
+  <link rel="stylesheet" href="css/menu.css?v=7">
+  <link rel="stylesheet" href="css/lobby.css?v=1">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
 <div id="sp-loading">
-  <div class="sp-load-brand">SHATTER<span>SLING</span></div>
-  <div class="sp-load-sub">SEASON 01 · THE FRACTURE</div>
-  <div class="sp-load-bottom">
-    <div class="sp-load-line"><span id="sp-load-status">INITIALISING SYSTEMS</span><span id="sp-load-percent">0%</span></div>
+  <div class="ld-sky"></div>
+  <div class="ld-sun"></div>
+  <svg class="ld-hill ld-h3" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 250 C160 150 330 230 520 170 S860 110 1060 190 S1440 130 1600 210 V400 H0Z"/></svg>
+  <svg class="ld-hill ld-h2" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 230 C220 110 420 250 640 190 S1000 90 1220 200 S1500 150 1600 180 V400 H0Z"/></svg>
+  <svg class="ld-hill ld-h1" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 210 C180 150 360 260 600 215 S980 150 1180 225 S1480 190 1600 235 V400 H0Z"/></svg>
+  <div class="ld-field" id="ld-field" aria-hidden="true"></div>
+  <div class="ld-shards" id="ld-shards" aria-hidden="true"></div>
+  <div class="ld-center">
+    <div class="ld-chip">SEASON 01 · THE FRACTURE</div>
+    <h1 class="ld-logo"><span class="ld-a">SHATTER</span><span class="ld-b">SLING</span></h1>
+    <div class="ld-by">SHATTERED VIOLET GAMES</div>
+  </div>
+  <div class="ld-bottom">
+    <div class="ld-row"><span id="sp-load-status">INITIALISING SYSTEMS</span><b id="sp-load-percent">0%</b></div>
     <div class="sp-track"><div id="sp-load-fill"></div></div>
-    <p>PREPARING THE BATTLEFIELD</p>
+    <p id="sp-load-tip">Hold R to carry a crate. Throw it at someone.</p>
   </div>
 </div>
+
 <div id="sp-lobby" hidden>
   <header class="sp-header">
-    <div class="sp-logo">SHATTER<span>SLING</span></div>
+    <div class="sp-logo"><i></i>SHATTER<span>SLING</span></div>
     <nav class="sp-nav">
       <button class="is-active" data-tab="play">PLAY</button>
       <button data-tab="locker">LOCKER</button>
       <button data-tab="store">STORE</button>
       <button data-tab="quests">QUESTS</button>
     </nav>
-    <div class="sp-account"><span class="sp-avatar">P</span><span><b>PLAYER ONE</b><small>LEVEL 01 · RECRUIT</small></span></div>
+    <div class="sp-account"><span><b>PLAYER ONE</b><small>LEVEL 01 · RECRUIT</small></span><span class="sp-avatar">P</span></div>
   </header>
 
   <section class="sp-home sp-page is-active" data-page="play">
-    <aside class="sp-brief">
+    <aside class="sp-brief glass">
       <div class="sp-chapter">CHAPTER 01 · THE FRACTURE</div>
       <h2 class="sp-season">SEASON <b>01</b></h2>
-      <button id="sp-quests" class="sp-quests">NEW QUESTS!<span>03 READY</span></button>
+      <div class="sp-pass"><span>TIER 1</span><div class="sp-pass-bar"><i></i></div><span>TIER 2</span></div>
+      <button id="sp-quests" class="sp-quests"><span>NEW QUESTS</span><b>5</b></button>
 
       <div class="sp-core-label">SHIELD CORE <b id="sp-core-readout">AEGIS</b></div>
       <div class="sp-core-list" id="sp-cores">
-        <button class="sp-core" data-core="fracture" data-blurb="Breaks fast, floods you with weak charges."><b>FRACTURE</b><small>FRAGILE · 3 WEAK</small></button>
-        <button class="sp-core is-active" data-core="aegis" data-blurb="Standard rebuild, two charges per break."><b>AEGIS</b><small>BALANCED · 2</small></button>
-        <button class="sp-core" data-core="bastion" data-blurb="Huge shield, slow legs, one devastating charge."><b>BASTION</b><small>HEAVY · 1 HUGE</small></button>
-        <button class="sp-core" data-core="siphon" data-blurb="No passive rebuild: drain enemies to refill."><b>SIPHON</b><small>REACTIVE · LEECH</small></button>
+        <button class="sp-core" data-core="fracture" data-blurb="Breaks fast, floods you with weak charges."><i></i><b>FRACTURE</b><small>FRAGILE · 3 WEAK</small></button>
+        <button class="sp-core is-active" data-core="aegis" data-blurb="Standard rebuild, two charges per break."><i></i><b>AEGIS</b><small>BALANCED · 2</small></button>
+        <button class="sp-core" data-core="bastion" data-blurb="Huge shield, slow legs, one devastating charge."><i></i><b>BASTION</b><small>HEAVY · 1 HUGE</small></button>
+        <button class="sp-core" data-core="siphon" data-blurb="No passive rebuild: drain enemies to refill."><i></i><b>SIPHON</b><small>REACTIVE · LEECH</small></button>
       </div>
       <p class="sp-core-blurb" id="sp-core-blurb">Standard rebuild, two charges per break.</p>
       <div class="sp-core-stats">
@@ -104,14 +117,14 @@
 
     <div class="sp-operator-caption"><small>OPERATOR // 001</small><strong>READY FOR DEPLOYMENT</strong></div>
 
-    <div class="sp-party">
+    <div class="sp-party glass">
       <div class="sp-party-title">YOUR SQUAD <span>01 / 03</span></div>
       <div class="sp-party-slot"><b>01</b><span>PLAYER ONE<small>PARTY LEADER</small></span><i>READY</i></div>
       <div class="sp-party-slot empty"><b>02</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
       <div class="sp-party-slot empty"><b>03</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
     </div>
 
-    <div class="sp-deploy">
+    <div class="sp-deploy glass">
       <small>STANDARD PLAYLIST</small>
       <strong>SHATTER<br>SLING</strong>
       <span>3 V 3 · SHIELD CORES · ONLINE</span>
@@ -119,7 +132,7 @@
       <div class="sp-newroom">
         <input id="sp-room-name" maxlength="12" placeholder="ROOM NAME" autocomplete="off" spellcheck="false">
         <label class="sp-rounds" title="Best-of rounds">ROUNDS <input id="sp-rounds" type="number" min="1" max="9" value="3"></label>
-        <button id="sp-create" type="button">CREATE</button>
+        <button id="sp-create" type="button">CREATE ROOM</button>
       </div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
       <button id="sp-duel" class="sp-secondary" disabled>DUEL 1V1 · NO BOTS</button>
@@ -127,34 +140,80 @@
     </div>
   </section>
 
-  <section class="sp-page sp-subpage" data-page="locker">
-    <div class="sp-page-title"><small>PLAYER CUSTOMISATION</small><h2>LOCKER</h2></div>
-    <div class="sp-feature-list">
-      <div><small>01 / CHARACTER</small><b>OPERATORS</b><p>The rifle operator is the only body in this build.</p></div>
-      <div><small>02 / EQUIPMENT</small><b>WEAPONS</b><p>One rifle, one shield core, one Shard shot.</p></div>
-      <div><small>03 / PERSONAL</small><b>EMOTES &amp; BANNERS</b><p>Cosmetics are not wired up yet.</p></div>
+  <section class="sp-page sp-subpage sp-left" data-page="locker">
+    <div class="sp-sheet">
+      <div class="sp-page-title"><small>PLAYER CUSTOMISATION <em>PREVIEW</em></small><h2>LOCKER</h2></div>
+      <div class="sp-tabs" id="sp-lk-tabs">
+        <button class="is-active" data-lk="outfit">OUTFIT</button><button data-lk="weapon">WEAPON</button><button data-lk="core">SHIELD CORE</button><button data-lk="emote">EMOTE</button><button data-lk="banner">BANNER</button>
+      </div>
+      <div class="sp-items is-active" data-lk="outfit">
+        <button class="it is-eq" data-r="common" style="--a:#e0a63a;--b:#7a3fd0"><i></i><b>OPERATOR 001</b><small>STANDARD ISSUE</small><em>EQUIPPED</em></button>
+        <button class="it is-locked" data-r="rare" style="--a:#ffb347;--b:#c0432a"><i></i><b>GOLDEN HOUR</b><small>RARE</small><em>LOCKED</em></button>
+        <button class="it is-locked" data-r="epic" style="--a:#7cf0ff;--b:#3b4cd6"><i></i><b>FROSTBITE</b><small>EPIC</small><em>LOCKED</em></button>
+        <button class="it is-locked" data-r="legendary" style="--a:#ff7bd0;--b:#6a2bd8"><i></i><b>NEON BLOOM</b><small>LEGENDARY</small><em>LOCKED</em></button>
+      </div>
+      <div class="sp-items" data-lk="weapon">
+        <button class="it is-eq" data-r="common" style="--a:#9aa3b2;--b:#2c3140"><i></i><b>VIOLET STRIKE</b><small>DEFAULT FINISH</small><em>EQUIPPED</em></button>
+        <button class="it is-locked" data-r="rare" style="--a:#6fd2ff;--b:#1c4f9a"><i></i><b>TIDEPOOL</b><small>RARE</small><em>LOCKED</em></button>
+        <button class="it is-locked" data-r="epic" style="--a:#ffd27a;--b:#a0481f"><i></i><b>SANDGLASS</b><small>EPIC</small><em>LOCKED</em></button>
+      </div>
+      <div class="sp-items" data-lk="core">
+        <button class="it is-eq" data-r="rare" data-core="aegis"><i></i><b>AEGIS</b><small>BALANCED</small><em>EQUIPPED</em></button>
+        <button class="it" data-r="rare" data-core="fracture"><i></i><b>FRACTURE</b><small>FRAGILE</small><em>EQUIP</em></button>
+        <button class="it" data-r="epic" data-core="bastion"><i></i><b>BASTION</b><small>HEAVY</small><em>EQUIP</em></button>
+        <button class="it" data-r="epic" data-core="siphon"><i></i><b>SIPHON</b><small>REACTIVE</small><em>EQUIP</em></button>
+      </div>
+      <div class="sp-items" data-lk="emote">
+        <button class="it is-eq" data-r="common" style="--a:#c9c2ff;--b:#4a3f8f"><i></i><b>NO EMOTE</b><small>DEFAULT</small><em>EQUIPPED</em></button>
+        <button class="it is-locked" data-r="rare" style="--a:#ffd27a;--b:#c05a2a"><i></i><b>SUNSET WAVE</b><small>RARE</small><em>LOCKED</em></button>
+        <button class="it is-locked" data-r="epic" style="--a:#9cf0b4;--b:#1f7a5a"><i></i><b>VICTORY SPIN</b><small>EPIC</small><em>LOCKED</em></button>
+      </div>
+      <div class="sp-items" data-lk="banner">
+        <button class="it is-eq" data-r="common" style="--a:#b58aff;--b:#1b1730"><i></i><b>SHATTERED</b><small>DEFAULT</small><em>EQUIPPED</em></button>
+        <button class="it is-locked" data-r="rare" style="--a:#ffb347;--b:#7a2f2a"><i></i><b>DAISY FIELD</b><small>RARE</small><em>LOCKED</em></button>
+        <button class="it is-locked" data-r="epic" style="--a:#6fd2ff;--b:#243a9a"><i></i><b>SKYLINE</b><small>EPIC</small><em>LOCKED</em></button>
+      </div>
+      <button class="sp-back">← BACK</button>
     </div>
-    <button class="sp-back">← BACK</button>
   </section>
 
-  <section class="sp-page sp-subpage" data-page="store">
-    <div class="sp-page-title"><small>ROTATING COLLECTION</small><h2>ITEM STORE</h2></div>
-    <div class="sp-feature-list">
-      <div><small>SEASONAL</small><b>THE FRACTURE</b><p>Nothing for sale: every core is unlocked.</p></div>
-      <div><small>WEAPON COLLECTION</small><b>VIOLET STRIKE</b><p>The Shard finish is the default.</p></div>
-      <div><small>COMING SOON</small><b>NEW ARRIVALS</b><p>This screen is a placeholder.</p></div>
+  <section class="sp-page sp-subpage sp-right" data-page="store">
+    <div class="sp-sheet">
+      <div class="sp-page-title"><small>ROTATING COLLECTION <em>PREVIEW</em></small><h2>ITEM STORE</h2></div>
+      <div class="sp-store-top"><span>ROTATES IN <b id="sp-rotate">00:00:00</b></span><span class="sp-wallet"><i></i><b>0</b> SPARKS</span></div>
+      <button class="sp-feature" data-buy="THE FRACTURE BUNDLE">
+        <span class="sp-feature-tag">FEATURED</span>
+        <strong>THE FRACTURE<br>BUNDLE</strong>
+        <small>OUTFIT · WEAPON FINISH · BANNER</small>
+        <em><i></i>1,800</em>
+      </button>
+      <div class="sp-shop">
+        <button class="it is-shop" data-r="legendary" data-buy="NEON BLOOM" style="--a:#ff7bd0;--b:#6a2bd8"><i></i><b>NEON BLOOM</b><small>OUTFIT</small><em><s></s>1,500</em></button>
+        <button class="it is-shop" data-r="epic" data-buy="FROSTBITE" style="--a:#7cf0ff;--b:#3b4cd6"><i></i><b>FROSTBITE</b><small>OUTFIT</small><em><s></s>1,200</em></button>
+        <button class="it is-shop" data-r="rare" data-buy="GOLDEN HOUR" style="--a:#ffb347;--b:#c0432a"><i></i><b>GOLDEN HOUR</b><small>OUTFIT</small><em><s></s>800</em></button>
+        <button class="it is-shop" data-r="rare" data-buy="TIDEPOOL" style="--a:#6fd2ff;--b:#1c4f9a"><i></i><b>TIDEPOOL</b><small>WEAPON</small><em><s></s>600</em></button>
+      </div>
+      <button class="sp-back">← BACK</button>
     </div>
-    <button class="sp-back">← BACK</button>
   </section>
 
-  <section class="sp-page sp-subpage" data-page="quests">
-    <div class="sp-page-title"><small>PROGRESSION</small><h2>CHALLENGES</h2></div>
-    <div class="sp-feature-list">
-      <div><small>DAILY / 500 XP</small><b>SHARP SHOOTER</b><p>Break five enemy shields in one match.</p></div>
-      <div><small>DAILY / 750 XP</small><b>ON THE MOVE</b><p>Travel 2,000 metres in a single match.</p></div>
-      <div><small>WEEKLY / 1,000 XP</small><b>VICTORY CALL</b><p>Win a round of Shatter Sling.</p></div>
+  <section class="sp-page sp-subpage sp-right" data-page="quests">
+    <div class="sp-sheet">
+      <div class="sp-page-title"><small>PROGRESSION</small><h2>CHALLENGES</h2></div>
+      <div class="sp-q-group"><h3>DAILY <span>RESETS IN <b id="sp-q-reset">00:00:00</b></span></h3>
+        <div class="q"><div><b>SHARP SHOOTER</b><small>Break five enemy shields in one match</small><div class="q-bar"><i style="width:40%"></i></div></div><span>2 / 5</span><em>+500 XP</em></div>
+        <div class="q"><div><b>ON THE MOVE</b><small>Travel 2,000 metres in a single match</small><div class="q-bar"><i style="width:32%"></i></div></div><span>640 / 2,000</span><em>+750 XP</em></div>
+        <div class="q"><div><b>FIRST DEPLOYMENT</b><small>Play your first match of the day</small><div class="q-bar"><i style="width:0%"></i></div></div><span>0 / 1</span><em>+250 XP</em></div>
+      </div>
+      <div class="sp-q-group"><h3>WEEKLY</h3>
+        <div class="q"><div><b>VICTORY CALL</b><small>Win a round of Shatter Sling</small><div class="q-bar"><i style="width:0%"></i></div></div><span>0 / 1</span><em>+1,000 XP</em></div>
+        <div class="q"><div><b>CLEAN BREAK</b><small>Shatter 25 enemy shields</small><div class="q-bar"><i style="width:24%"></i></div></div><span>6 / 25</span><em>+1,200 XP</em></div>
+      </div>
+      <div class="sp-track-wrap"><h3>SEASON 01 TRACK</h3>
+        <div class="sp-tiers"><span class="is-now">1</span><span>2</span><span>3</span><span class="is-gift">4</span><span>5</span><span>6</span><span class="is-gift">7</span><span>8</span><span>9</span><span class="is-gift">10</span></div>
+      </div>
+      <button class="sp-back">← BACK</button>
     </div>
-    <button class="sp-back">← BACK</button>
   </section>
 
   <footer class="sp-footer">
@@ -162,6 +221,7 @@
     <div class="sp-footer-challenge"><small>DAILY OBJECTIVE</small><b>FIRST DEPLOYMENT</b></div>
     <div class="sp-season-tag"><small>CURRENT SEASON</small><b>THE FRACTURE</b></div>
   </footer>
+  <div class="sp-toast" id="sp-toast" role="status"></div>
 </div>
 
 <div id="sp-pause" hidden>
@@ -222,13 +282,13 @@
 <script src="js/fx.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/battle.js?v=6"></script>
-<script src="js/showcase.js?v=1"></script>
+<script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=7"></script>
 <script src="js/weapon.js?v=8"></script>
 <script src="js/grab.js?v=3"></script>
 <script src="js/main.js?v=86"></script>
-<script src="js/menu.js?v=8"></script>
+<script src="js/menu.js?v=9"></script>
 </body>
 </html>
