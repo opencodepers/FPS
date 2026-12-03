@@ -17,6 +17,7 @@
   const BOT_SPEED = 3.4;
   const RESPAWN = 4;
   const ROUND_POINTS = 10;      // shatters that take a single round
+  const DEATH_TIME = 0.8;       // fall-over before the body is hidden
   const SPEED_FLOOR = 0.84;     // keeps the Bastion penalty from feeling broken
 
   const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
@@ -184,6 +185,7 @@
 
       const bot = {
         id,
+        label,
         team,
         fighter: S.fighter(coreKey),
         root,
@@ -201,6 +203,9 @@
         strafe: id % 2 === 0 ? 1 : -1,
         strafeTimer: 1 + Math.random(),
         yaw: 0,
+        shove: new BABYLON.Vector3(),
+        fall: null,
+        poof: 0,
       };
       for (const mesh of stub.getChildMeshes()) mesh.metadata = { bot };
       bots.push(bot);
@@ -277,9 +282,36 @@
     let toastTimer = 0;
     let playerDown = 0;
 
+    // Kill feed: last four eliminations, newest at the top, gone after 3.6 s.
+    const feedEl = document.getElementById("killfeed");
+    function feed(killer, victim, team) {
+      if (!feedEl) return;
+      const row = document.createElement("div");
+      row.className = "kf" + (team === TEAM_A ? " a" : " b");
+      const a = document.createElement("b");
+      a.textContent = killer;
+      const sep = document.createElement("i");
+      sep.textContent = "▸";
+      const b = document.createElement("b");
+      b.textContent = victim;
+      row.appendChild(a);
+      row.appendChild(sep);
+      row.appendChild(b);
+      feedEl.appendChild(row);
+      while (feedEl.children.length > 4) feedEl.removeChild(feedEl.firstChild);
+      setTimeout(() => {
+        row.classList.add("out");
+        setTimeout(() => row.remove(), 320);
+      }, 3600);
+    }
+
     function showToast(text) {
       if (!el.toast) return;
       el.toast.textContent = text;
+      // Big beats (a shatter, a round, a series) pop; the small ones just fade in.
+      el.toast.classList.toggle("big", /SHATTER|SERIES|ROUND|SHIELD|ONLINE/.test(text));
+      el.toast.classList.remove("on");
+      void el.toast.offsetWidth;
       el.toast.classList.add("on");
       toastTimer = 1.5;
     }
@@ -296,6 +328,13 @@
       // this the duel brought all five of them back on the first round.
       bot.alive = !bot.benched;
       bot.respawn = 0;
+      bot.dying = 0;
+      bot.flinch = 0;
+      bot.hitGlow = 0;
+      bot.fall = null;
+      bot.poof = 0;
+      bot.poof = 0;
+      if (bot.shove) bot.shove.setAll(0);
       bot.pos.copyFrom(spawnPoint(bot.team, index));
       setBotActive(bot, !bot.benched);
     }
@@ -346,18 +385,50 @@
     }
 
     // ---- damage routing ---------------------------------------------------
-    function creditKill(bot, killerTeam) {
+    function creditKill(bot, killerTeam, killer, impulse) {
       score[killerTeam] += 1;
+      feed(killer || "TEAM " + (killerTeam === TEAM_A ? "A" : "B"), "BOT " + bot.label, killerTeam);
+      // A player elimination gets a beat of slow motion under it.
+      if (killer === "YOU" && window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
       bot.alive = false;
       bot.respawn = RESPAWN;
-      setBotActive(bot, false);
+      // The body falls first and is hidden a beat later, so an elimination
+      // reads as a hit that landed rather than a model that vanished.
+      bot.dying = DEATH_TIME;
+      // Death momentum: the body keeps travelling in the shot direction, pops
+      // up slightly, then tumbles back down instead of sliding into the floor.
+      const len = impulse ? Math.hypot(impulse.x, impulse.z) : 0;
+      bot.fall = {
+        vx: len > 1e-4 ? (impulse.x / len) * 3.4 : 0,
+        vz: len > 1e-4 ? (impulse.z / len) * 3.4 : 0,
+        vy: 1.5,
+        spin: 1.3 + Math.random(),
+      };
+      if (window.__audio) window.__audio.shatter(new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1, bot.pos.z));
+      if (window.__fx && bot.pos) {
+        window.__fx.shardBurst(
+          new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1.1, bot.pos.z),
+          window.TEAM_HEX ? window.TEAM_HEX[bot.team] : null,
+          30
+        );
+      }
       if (score[killerTeam] >= ROUND_POINTS) roundOver(killerTeam);
     }
 
-    function hurtPlayer(amount, shooterFighter) {
+    function hurtPlayer(amount, shooterFighter, fromPos) {
       if (playerDown > 0) return null;
+      if (window.__audio && amount > 0) window.__audio.hurt();
       const out = S.damage(playerFighter, amount, { direct: true });
       if (shooterFighter && out.absorbed > 0) S.leech(shooterFighter, out.absorbed);
+      // Directional tell: which way the damage came from, in screen space.
+      if (fromPos && window.__juice && player.camYaw !== undefined) {
+        const dx = fromPos.x - player.state.pos.x;
+        const dz = fromPos.z - player.state.pos.z;
+        const y = player.camYaw;
+        const fwd = -dx * Math.sin(y) - dz * Math.cos(y);
+        const right = -dx * Math.cos(y) + dz * Math.sin(y);
+        window.__juice.hurt(Math.atan2(right, fwd), amount);
+      }
       if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
       if (out.killed) {
         playerDown = 1.6;
@@ -379,7 +450,12 @@
         playerFighter.shards += out.earned;
         showToast("SHARD +" + out.earned + " — Q TO SPEND");
       }
-      if (out.killed) creditKill(bot, TEAM_A);
+      if (out.killed) creditKill(bot, TEAM_A, "YOU");
+      // Hit reaction: the body rocks back and the shield bubble flares, and the
+      // bot loses a beat of return fire, so shots landing is legible.
+      bot.flinch = out.leaked > 0 ? 0.3 : 0.22;
+      bot.hitGlow = out.leaked > 0 ? 0.2 : 0.16;
+      bot.fireTimer = Math.max(bot.fireTimer, 0.12);
       paintHud();
       return out;
     }
@@ -399,7 +475,11 @@
       const dmg = S.spendShard(playerFighter);
       if (!dmg) return { noShards: true };
       const out = S.damage(bot.fighter, dmg, { bypass: true });
-      if (out.killed) creditKill(bot, TEAM_A);
+      if (out.killed) creditKill(bot, TEAM_A, "YOU");
+      // A shard hit staggers harder than a rifle round.
+      bot.flinch = 0.42;
+      bot.hitGlow = 0.24;
+      bot.fireTimer = Math.max(bot.fireTimer, 0.22);
       showToast("SHARD " + dmg + " — SHIELD IGNORED");
       paintHud();
       return out;
@@ -425,6 +505,8 @@
       }
       if (out.killed) {
         score[TEAM_A] += 1;
+        feed("YOU", "OPERATOR", TEAM_A);
+        if (window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
         if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
         showToast("ENEMY OPERATOR SHATTERED");
       }
@@ -445,6 +527,8 @@
       const out = S.damage(remote.fighter, dmg, { bypass: true });
       if (out.killed) {
         score[TEAM_A] += 1;
+        feed("YOU", "OPERATOR", TEAM_A);
+        if (window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
         if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
       }
       if (window.__net) window.__net.sendHit(remote.id, dmg, true);
@@ -508,6 +592,50 @@
     function botThink(bot, dt) {
       if (bot.benched) return;
       if (!bot.alive) {
+        // Fall over, then disappear: the root is the bot's position vector, so
+        // the spawn point resets it and nothing else has to be undone.
+        if (bot.dying > 0) {
+          bot.dying = Math.max(0, bot.dying - dt);
+          const k = 1 - bot.dying / DEATH_TIME;
+          const ease = 1 - (1 - k) * (1 - k);
+          const f = bot.fall || (bot.fall = { vx: 0, vz: 0, vy: 1.4, spin: 1.4 });
+          // Momentum carries the body, gravity drops it, one bounce, then it
+          // settles: cheap physics, no engine, reads as a body not an animation.
+          bot.pos.x += f.vx * dt;
+          bot.pos.z += f.vz * dt;
+          f.vy -= 16 * dt;
+          bot.pos.y += f.vy * dt;
+          if (bot.pos.y <= 0) {
+            bot.pos.y = 0;
+            if (f.vy < -1.4) {
+              f.vy = -f.vy * 0.34;
+              f.vx *= 0.6;
+              f.vz *= 0.6;
+              f.spin *= 0.7;
+            } else f.vy = 0;
+          }
+          // Walls stop the slide; the bounce height is kept.
+          const keepY = bot.pos.y;
+          resolveCollision(bot.pos);
+          bot.pos.y = keepY;
+          bot.pos.x = Math.max(-21.4, Math.min(21.4, bot.pos.x));
+          bot.pos.z = Math.max(-21.4, Math.min(21.4, bot.pos.z));
+          const spin = f.spin * ease;
+          bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
+            bot.yaw + spin * 0.35, -1.3 * ease, 0.22 * ease + spin * 0.25
+          );
+          // The body lands, lies for a beat, then bursts into pixels.
+          if (bot.dying <= 0 && !bot.poof) bot.poof = 0.26;
+        }
+        if (bot.poof > 0) {
+          bot.poof -= dt;
+          if (bot.poof <= 0) {
+            const at = new BABYLON.Vector3(bot.pos.x, bot.pos.y + 0.05, bot.pos.z);
+            if (window.__fx && window.__fx.dissolve) window.__fx.dissolve(at, TEAM_HEX[bot.team]);
+            if (window.__audio && window.__audio.dissolve) window.__audio.dissolve(at);
+            setBotActive(bot, false);
+          }
+        }
         bot.respawn -= dt;
         if (bot.respawn <= 0) {
           const index = bots.indexOf(bot);
@@ -515,6 +643,10 @@
         }
         return;
       }
+
+      // Decay the hit reaction before the pose is written below.
+      bot.flinch = Math.max(0, (bot.flinch || 0) - dt);
+      bot.hitGlow = Math.max(0, (bot.hitGlow || 0) - dt);
 
       S.tick(bot.fighter, dt);
 
@@ -546,6 +678,11 @@
       }
       const stride = Math.min(1, move.length() / Math.max(speed * dt, 1e-4));
       bot.pos.addInPlace(move.scaleInPlace(speed * dt));
+      // Explosion knockback: heavy, short-lived, and decaying exponentially.
+      if (bot.shove && bot.shove.lengthSquared() > 0.04) {
+        bot.pos.addInPlace(bot.shove.scale(dt));
+        bot.shove.scaleInPlace(Math.exp(-4.5 * dt));
+      } else if (bot.shove) bot.shove.setAll(0);
       resolveCollision(bot.pos);
 
       // Skinned locomotion: idle when standing, aim-run while closing or
@@ -560,11 +697,13 @@
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       bot.yaw += diff * (1 - Math.exp(-10 * dt));
-      bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(bot.yaw, 0, 0);
+      // A hit rocks the chest back for a moment on top of the facing yaw.
+      bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(bot.yaw, -0.18 * (bot.flinch / 0.22), 0);
 
       // Shield bubble reads as an outline: bright while up, faint when broken.
       const pct = bot.fighter.shield / bot.fighter.maxShield;
-      bot.shieldMesh.visibility = bot.fighter.broken ? 0.05 : 0.12 + 0.22 * pct;
+      bot.shieldMesh.visibility = (bot.fighter.broken ? 0.05 : 0.12 + 0.22 * pct)
+        + 0.3 * ((bot.hitGlow || 0) / 0.16);
       bot.crystal.setEnabled(bot.fighter.shards > 0);
       if (bot.fighter.shards > 0) bot.crystal.rotation.y += dt * 2.4;
 
@@ -576,29 +715,88 @@
       const aim = new BABYLON.Vector3(best.pos.x, 1.2, best.pos.z);
       if (!clearLine(eye, aim, dist)) return;
       if (Math.abs(diff) > 1.1) return;
+      if (window.__audio) window.__audio.shot("rifle", eye);
+      // Near-miss whiz: how close this shot's line passes to the player's head.
+      if (best.player && window.__audio) {
+        const head = new BABYLON.Vector3(player.state.pos.x, player.state.pos.y + 1.5, player.state.pos.z);
+        const dir = aim.subtract(eye);
+        const t = BABYLON.Vector3.Dot(head.subtract(eye), dir) / Math.max(dir.lengthSquared(), 1e-4);
+        if (t > 0 && t < 1) {
+          const miss = head.subtract(eye.add(dir.scale(t))).length();
+          if (miss < 1.15) window.__audio.whiz(head);
+        }
+      }
 
       const shard = bot.fighter.shards > 0 && Math.random() < 0.5;
       if (shard) {
         const dmg = S.spendShard(bot.fighter);
-        if (best.player) hurtPlayer(dmg, bot.fighter);
+        if (best.player) hurtPlayer(dmg, bot.fighter, bot.pos);
         else if (dmg) {
           const out = S.damage(best.bot.fighter, dmg, { bypass: true });
-          if (out.killed) creditKill(best.bot, bot.team);
+          if (out.killed) creditKill(best.bot, bot.team, "BOT " + bot.label);
         }
       } else {
         const hit = 0.62 + 0.25 * (dist < 12 ? 1 : 0);
         if (Math.random() > hit) return;
-        if (best.player) hurtPlayer(BOT_DAMAGE, bot.fighter);
+        if (best.player) hurtPlayer(BOT_DAMAGE, bot.fighter, bot.pos);
         else {
           const out = S.damage(best.bot.fighter, BOT_DAMAGE, { direct: true });
           if (out.absorbed > 0) S.leech(bot.fighter, out.absorbed);
           if (out.earned > 0) bot.fighter.shards += out.earned;
-          if (out.killed) creditKill(best.bot, bot.team);
+          if (out.killed) creditKill(best.bot, bot.team, "BOT " + bot.label);
         }
       }
     }
 
+    // ---- blast ------------------------------------------------------------
+    // Grenade damage with distance falloff, shield rules intact, plus a shove
+    // that throws every nearby body (both teams) off its feet.
+    function explode(pos, radius, damage, force) {
+      if (!started || !pos) return;
+      const r = Math.max(1, radius || 5);
+      for (const bot of bots) {
+        if (bot.benched) continue;
+        const dx = bot.pos.x - pos.x;
+        const dz = bot.pos.z - pos.z;
+        const dy = (bot.pos.y + 1) - pos.y;
+        const d = Math.hypot(dx, dy, dz);
+        if (d > r) continue;
+        const k = 1 - d / r;
+        const len = Math.max(0.1, Math.hypot(dx, dz));
+        if (bot.alive) {
+          bot.shove.addInPlace(new BABYLON.Vector3((dx / len) * force * k, 0, (dz / len) * force * k));
+        }
+        if (!bot.alive || bot.team === TEAM_A) continue;
+        const out = S.damage(bot.fighter, Math.round((damage || 70) * (0.35 + 0.65 * k)), { direct: true });
+        if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
+        bot.flinch = Math.max(bot.flinch || 0, 0.5);
+        bot.hitGlow = Math.max(bot.hitGlow || 0, 0.24);
+        if (out.killed) creditKill(bot, TEAM_A, "YOU", new BABYLON.Vector3(dx / len, 0, dz / len));
+      }
+      const p = player.state.pos;
+      const self = Math.hypot(p.x - pos.x, p.y + 1.1 - pos.y, p.z - pos.z);
+      if (self < r) hurtPlayer(Math.round((damage || 70) * 0.5 * (1 - self / r)), null, pos);
+      paintHud();
+    }
+
+    /** The shot direction a kill came from, so the body falls that way. */
+    function killDir(bot, dir) {
+      if (!bot || !dir || !bot.fall) return;
+      const len = Math.hypot(dir.x, dir.z);
+      if (len < 1e-4) return;
+      bot.fall.vx = (dir.x / len) * 3.4;
+      bot.fall.vz = (dir.z / len) * 3.4;
+    }
+
     // ---- HUD --------------------------------------------------------------
+    // A number that moved gets a one-shot pop; re-adding the class restarts it
+    // even when two kills land inside the animation.
+    function bump(node) {
+      node.classList.remove("pop");
+      void node.offsetWidth;
+      node.classList.add("pop");
+    }
+
     function paintHud() {
       const f = playerFighter;
       if (el.core) el.core.textContent = f.core.name;
@@ -606,8 +804,14 @@
       if (el.shield) el.shield.style.width = Math.round((f.shield / f.maxShield) * 100) + "%";
       if (el.hp) el.hp.style.width = Math.round((f.hp / f.maxHp) * 100) + "%";
       if (el.shards) el.shards.textContent = String(f.shards);
-      if (el.scoreA) el.scoreA.textContent = String(score[TEAM_A]);
-      if (el.scoreB) el.scoreB.textContent = String(score[TEAM_B]);
+      const a = String(score[TEAM_A]);
+      const b = String(score[TEAM_B]);
+      if (el.scoreA) {
+        if (el.scoreA.textContent !== a) { el.scoreA.textContent = a; bump(el.scoreA); }
+      }
+      if (el.scoreB) {
+        if (el.scoreB.textContent !== b) { el.scoreB.textContent = b; bump(el.scoreB); }
+      }
       if (el.round) {
         el.round.textContent = bestOf > 1
           ? "ROUND " + round + " · BO" + bestOf + "  " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]
@@ -673,7 +877,7 @@
 
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
-      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans,
+      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, killDir,
       setRounds: (n) => {
         const v = Math.round(Number(n));
         if (!Number.isFinite(v) || v <= 0) return;

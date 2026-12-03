@@ -1,0 +1,321 @@
+// Audio: one WebAudio bus for the whole match. Real CC0 foley from Kenney
+// (footsteps, impacts, glass, punches) where a sample exists, and synthesised
+// gunshots/explosions/whizzes where it does not, so the game never waits on a
+// download and works with the audio folder missing.
+//
+// Classic script: exposes window.createAudio and never throws without a
+// WebAudio implementation.
+(() => {
+  "use strict";
+
+  const BASE = "audio/";
+  // Every group is a random pick, so repeated shots are not the same file.
+  const SAMPLES = {
+    step_concrete: ["step_concrete_1.ogg", "step_concrete_2.ogg", "step_concrete_3.ogg"],
+    step_wood: ["step_wood_1.ogg", "step_wood_2.ogg"],
+    step_sand: ["step_sand_1.ogg", "step_sand_2.ogg"],
+    impact_metal: ["impact_metal_1.ogg", "impact_metal_2.ogg"],
+    impact_stone: ["impact_stone_1.ogg", "impact_stone_2.ogg"],
+    impact_wood: ["impact_wood_1.ogg", "impact_wood_2.ogg"],
+    impact_sand: ["impact_sand_1.ogg"],
+    hit_flesh: ["hit_flesh_1.ogg"],
+    hit_shield: ["hit_shield_1.ogg"],
+    shatter: ["shatter_1.ogg"],
+  };
+  const IMPACT_SAMPLE = {
+    metal: "impact_metal",
+    stone: "impact_stone",
+    wood: "impact_wood",
+    sand: "impact_sand",
+    body: "impact_stone",
+  };
+  // Concrete / wood / sand reuse the footstep groups.
+  const STEP_SAMPLE = {
+    concrete: "step_concrete",
+    metal: "impact_metal",
+    wood: "step_wood",
+    sand: "step_sand",
+  };
+
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+
+  function create(scene, camera) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return null;
+
+    let ctx = null;
+    let master = null;
+    let noiseBuf = null;
+    let muted = false;
+    let volume = 0.5;
+    const bank = {};       // group -> [AudioBuffer]
+    const last = {};       // gate timestamps
+    const tmpA = new BABYLON.Vector3();
+    const tmpB = new BABYLON.Vector3();
+    const tmpC = new BABYLON.Vector3();
+
+    function init() {
+      if (ctx) return;
+      ctx = new AC();
+      master = ctx.createGain();
+      master.gain.value = muted ? 0 : volume;
+      const comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -16;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.28;
+      master.connect(comp);
+      comp.connect(ctx.destination);
+      noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.2), ctx.sampleRate);
+      const data = noiseBuf.getChannelData(0);
+      for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+      loadSamples();
+    }
+
+    function unlock() {
+      init();
+      if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+    }
+    // Browsers only allow audio after a gesture: the first click or key starts
+    // the context, and every later call rides on it.
+    addEventListener("pointerdown", unlock, true);
+    addEventListener("keydown", unlock, true);
+    addEventListener("touchstart", unlock, true);
+
+    function loadSamples() {
+      if (!ctx || typeof fetch !== "function") return;
+      for (const group of Object.keys(SAMPLES)) {
+        for (const file of SAMPLES[group]) {
+          fetch(BASE + file)
+            .then((r) => (r.ok ? r.arrayBuffer() : Promise.reject(new Error("missing"))))
+            .then((buf) => ctx.decodeAudioData(buf))
+            .then((decoded) => {
+              (bank[group] || (bank[group] = [])).push(decoded);
+            })
+            .catch(() => { /* synth fallback covers it */ });
+        }
+      }
+    }
+
+    // Distance and stereo position relative to the camera, so a shot from the
+    // left is heard on the left.
+    function space(pos) {
+      if (!pos || !camera) return { gain: 1, pan: 0 };
+      const fwd = camera.getDirection(BABYLON.Axis.Z);
+      fwd.y = 0;
+      if (fwd.lengthSquared() < 1e-5) return { gain: 1, pan: 0 };
+      fwd.normalize();
+      const right = tmpB.set(fwd.z, 0, -fwd.x);
+      const to = tmpA.copyFrom(pos).subtract(camera.position);
+      const dist = to.length();
+      const flat = tmpC.set(to.x, 0, to.z);
+      if (flat.lengthSquared() < 1e-5) return { gain: 1, pan: 0 };
+      flat.normalize();
+      return {
+        gain: 1 / (1 + dist * 0.15),
+        pan: clamp(BABYLON.Vector3.Dot(flat, right), -1, 1) * 0.8,
+      };
+    }
+
+    function output(gain, pan) {
+      const g = ctx.createGain();
+      g.gain.value = gain;
+      if (ctx.createStereoPanner && pan) {
+        const p = ctx.createStereoPanner();
+        p.pan.value = pan;
+        g.connect(p);
+        p.connect(master);
+      } else {
+        g.connect(master);
+      }
+      return g;
+    }
+
+    function sample(group, opts) {
+      if (!ctx || muted) return false;
+      const list = bank[group];
+      if (!list || !list.length) return false;
+      const o = opts || {};
+      const sp = space(o.pos);
+      const src = ctx.createBufferSource();
+      src.buffer = list[(Math.random() * list.length) | 0];
+      src.playbackRate.value = o.rate || (0.94 + Math.random() * 0.12);
+      src.connect(output((o.vol == null ? 1 : o.vol) * sp.gain, sp.pan));
+      src.start(ctx.currentTime + (o.delay || 0));
+      return true;
+    }
+
+    function noise(opts) {
+      if (!ctx || muted) return;
+      const o = opts;
+      const sp = o.pos ? space(o.pos) : { gain: 1, pan: 0 };
+      const t = ctx.currentTime + (o.delay || 0);
+      const dur = o.dur || 0.2;
+      const src = ctx.createBufferSource();
+      src.buffer = noiseBuf;
+      const f = ctx.createBiquadFilter();
+      f.type = o.type || "bandpass";
+      f.frequency.setValueAtTime(o.f0 || 1200, t);
+      if (o.f1) f.frequency.exponentialRampToValueAtTime(Math.max(30, o.f1), t + dur);
+      f.Q.value = o.q == null ? 0.8 : o.q;
+      const g = ctx.createGain();
+      const peak = (o.gain == null ? 0.4 : o.gain) * sp.gain;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + (o.attack || 0.005));
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      src.connect(f);
+      f.connect(g);
+      g.connect(output(1, sp.pan));
+      // Long sounds (blasts) start at the top of the buffer, short ones take a
+      // random offset so repeated impacts do not phase into one another.
+      src.start(t, dur > 0.5 ? 0 : Math.random() * 0.25, dur + 0.05);
+    }
+
+    function tone(opts) {
+      if (!ctx || muted) return;
+      const o = opts;
+      const sp = o.pos ? space(o.pos) : { gain: 1, pan: 0 };
+      const t = ctx.currentTime + (o.delay || 0);
+      const dur = o.dur || 0.2;
+      const osc = ctx.createOscillator();
+      osc.type = o.type || "sine";
+      osc.frequency.setValueAtTime(o.f0 || 120, t);
+      if (o.f1) osc.frequency.exponentialRampToValueAtTime(Math.max(16, o.f1), t + dur);
+      const g = ctx.createGain();
+      const peak = (o.gain == null ? 0.3 : o.gain) * sp.gain;
+      g.gain.setValueAtTime(0.0001, t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + 0.006);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      osc.connect(g);
+      g.connect(output(1, sp.pan));
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    }
+
+    function gate(name, ms) {
+      const now = performance.now();
+      if (last[name] && now - last[name] < ms) return false;
+      last[name] = now;
+      return true;
+    }
+
+    // ---- weapons ---------------------------------------------------------
+    function shot(kind, pos) {
+      if (!ctx || muted) return;
+      if (kind === "pistol") {
+        noise({ pos, dur: 0.14, type: "bandpass", f0: 2400, f1: 700, q: 0.7, gain: 0.8 });
+        noise({ pos, dur: 0.045, type: "highpass", f0: 4200, gain: 0.35 });
+        tone({ pos, type: "square", f0: 190, f1: 70, dur: 0.1, gain: 0.3 });
+      } else {
+        noise({ pos, dur: 0.19, type: "bandpass", f0: 1600, f1: 420, q: 0.6, gain: 0.9 });
+        noise({ pos, dur: 0.055, type: "highpass", f0: 3600, gain: 0.3 });
+        tone({ pos, type: "triangle", f0: 120, f1: 44, dur: 0.17, gain: 0.5 });
+      }
+    }
+
+    function knife(pos) {
+      if (!ctx || muted) return;
+      noise({ pos, dur: 0.2, type: "bandpass", f0: 900, f1: 2600, q: 1.4, gain: 0.24, attack: 0.03 });
+    }
+
+    function throwNade(pos) {
+      noise({ pos, dur: 0.16, type: "bandpass", f0: 700, f1: 320, q: 1.2, gain: 0.2 });
+    }
+
+    function bounce(pos) {
+      if (!gate("bounce", 90)) return;
+      if (sample("impact_metal", { pos, vol: 0.28, rate: 1.5 })) return;
+      noise({ pos, dur: 0.09, type: "bandpass", f0: 1800, f1: 900, q: 2, gain: 0.2 });
+    }
+
+    function explosion(pos) {
+      if (!ctx || muted) return;
+      noise({ pos, dur: 1.15, type: "lowpass", f0: 900, f1: 70, q: 0.9, gain: 0.95 });
+      noise({ pos, dur: 0.4, type: "bandpass", f0: 320, q: 0.5, gain: 0.55 });
+      tone({ pos, type: "sine", f0: 84, f1: 26, dur: 0.9, gain: 0.8 });
+    }
+
+    function whiz(pos) {
+      if (!gate("whiz", 55)) return;
+      noise({ pos, dur: 0.22, type: "bandpass", f0: 2600, f1: 700, q: 4.5, gain: 0.32, attack: 0.02 });
+    }
+
+    function impact(kind, pos) {
+      if (!gate("impact", 35)) return;
+      const group = IMPACT_SAMPLE[kind] || "impact_stone";
+      if (sample(group, { pos, vol: 0.5, rate: 0.9 + Math.random() * 0.25 })) return;
+      noise({ pos, dur: 0.1, type: "bandpass", f0: 1600, f1: 600, q: 1.2, gain: 0.25 });
+    }
+
+    function hit(kind) {
+      if (kind === "shield") {
+        if (sample("hit_shield", { vol: 0.7 })) return;
+        tone({ type: "triangle", f0: 880, f1: 520, dur: 0.09, gain: 0.16 });
+      } else if (sample("hit_flesh", { vol: 0.85, rate: kind === "head" ? 1.12 : 1 })) {
+        return;
+      } else {
+        noise({ dur: 0.07, type: "bandpass", f0: 700, q: 1.4, gain: 0.25 });
+      }
+    }
+
+    function shatter(pos) {
+      if (sample("shatter", { pos, vol: 0.75, rate: 0.95 + Math.random() * 0.2 })) return;
+      noise({ pos, dur: 0.35, type: "highpass", f0: 2200, gain: 0.3 });
+    }
+
+    function reload() {
+      if (!ctx || muted) return;
+      // Mag out, then mag in, timed to the 1.45 s rifle reload.
+      noise({ dur: 0.05, type: "highpass", f0: 2600, gain: 0.22 });
+      noise({ dur: 0.06, type: "highpass", f0: 1900, gain: 0.2, delay: 0.55 });
+      noise({ dur: 0.05, type: "highpass", f0: 3200, gain: 0.26, delay: 1.05 });
+    }
+
+    function switchTo() {
+      if (!ctx || muted) return;
+      noise({ dur: 0.045, type: "highpass", f0: 3000, gain: 0.22 });
+      noise({ dur: 0.05, type: "bandpass", f0: 1400, q: 2, gain: 0.16, delay: 0.09 });
+    }
+
+    function step(kind, pos) {
+      if (!gate("step", 60)) return;
+      const group = STEP_SAMPLE[kind] || "step_concrete";
+      if (sample(group, { pos, vol: 0.42, rate: 0.92 + Math.random() * 0.16 })) return;
+      noise({ pos, dur: 0.08, type: "lowpass", f0: 900, gain: 0.18 });
+    }
+
+    // Pixel dissolve: a short high shimmer, like the body turning to static.
+    function dissolve(pos) {
+      if (!ctx || muted) return;
+      noise({ pos, dur: 0.5, type: "bandpass", f0: 1800, f1: 5200, q: 3, gain: 0.14, attack: 0.05 });
+      noise({ pos, dur: 0.3, type: "highpass", f0: 3000, gain: 0.1, delay: 0.1 });
+    }
+
+    function hurt() {
+      if (!gate("hurt", 120)) return;
+      if (sample("hit_flesh", { vol: 0.7, rate: 0.82 })) return;
+      tone({ type: "sine", f0: 90, f1: 55, dur: 0.16, gain: 0.3 });
+    }
+
+    function setMuted(on) {
+      muted = !!on;
+      if (master) master.gain.value = muted ? 0 : volume;
+    }
+
+    function toggleMute() {
+      setMuted(!muted);
+      if (!muted) switchTo();
+      return muted;
+    }
+
+    return {
+      shot, knife, throwNade, bounce, explosion, whiz, impact, hit, shatter,
+      reload, switchTo, step, hurt, dissolve,
+      setMuted, toggleMute,
+      get muted() { return muted; },
+      get ready() { return !!ctx; },
+    };
+  }
+
+  window.createAudio = create;
+})();

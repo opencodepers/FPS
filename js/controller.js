@@ -51,6 +51,7 @@
       coyoteTimer: 0,
       jumpBufferTimer: 0,
       state: "idle",
+      landSpeed: 0,   // fall speed at the last touchdown, 0..1.6
       climb: 0,       // rise over run from real motion: + up, - down
       lean: 0,        // radians of forward lean on the character root
       turnLean: 0,    // radians of lateral lean into turns (mouse look)
@@ -65,6 +66,10 @@
     let aimHeld = false;
     let camMode = 0;
     let viewOffset = 0;
+    // Aiming shoulder: +1 over the right shoulder, -1 over the left. Eased, so
+    // V slides the camera across instead of cutting.
+    let shoulder = 1;
+    let shoulderTarget = 1;
     let visualY = pos.y;
     let facingYaw = camYaw + Math.PI; // shooter: body looks where the camera looks
     let climbTarget = 0;
@@ -192,8 +197,15 @@
       if (support != null && supportAt(pos.x, pos.z, from, STRADDLE) == null) support = null;
       if (support != null) {
         pos.y = support;
+        // Read the fall speed before it is cleared: it drives the camera dip
+        // and the dust, so a step off a crate is not a 4 m drop.
+        const fall = -vel.y;
         vel.y = 0;
-        if (!state.grounded && state.airTime > 0.12) { state.justLanded = true; camShake = 0.35; }
+        if (!state.grounded && state.airTime > 0.12) {
+          state.justLanded = true;
+          state.landSpeed = clamp(fall / 8, 0, 1.6);
+          camShake = 0.18 + 0.32 * state.landSpeed;
+        }
         state.grounded = true;
       }
     }
@@ -443,10 +455,11 @@
       // cutting to the new angle
       viewOffset += (VIEW_YAW[camMode] - viewOffset) * (1 - Math.exp(-9 * dt));
       const viewYaw = camYaw + viewOffset;
-      // aim slides the view over the right shoulder and raises it to the head
+      // aim slides the view over the chosen shoulder and raises it to the head
+      shoulder += (shoulderTarget - shoulder) * (1 - Math.exp(-12 * dt));
       const side = new BABYLON.Vector3(-Math.cos(viewYaw), 0, Math.sin(viewYaw));
       const target = new BABYLON.Vector3(pos.x, visualY + 1.42 + 0.16 * aim, pos.z)
-        .addInPlace(side.scale(AIM_SIDE * aim));
+        .addInPlace(side.scale(AIM_SIDE * aim * shoulder));
       camTarget.addInPlace(target.subtract(camTarget).scale(1 - Math.exp(-22 * dt)));
       const sprintFov = (cmd.sprint && state.speed > 2.6) ? 0.06 : 0;
       camera.fov = 0.8 + (AIM_FOV - 0.8) * aim + sprintFov;
@@ -487,6 +500,11 @@
       return setCamera(camMode + 1);
     }
 
+    function swapShoulder() {
+      shoulderTarget *= -1;
+      return shoulderTarget;
+    }
+
     function reset() {
       pos.copyFrom(spawn);
       vel.set(0, 0, 0);
@@ -494,6 +512,8 @@
       camPitch = 0.24;
       camDist = CAM_DIST;
       viewOffset = VIEW_YAW[camMode];
+      shoulder = 1;
+      shoulderTarget = 1;
       visualY = spawn.y;
       facingYaw = camYaw + Math.PI;
       state.facing = facingYaw;
@@ -503,6 +523,7 @@
       state.climb = 0;
       state.lean = 0;
       state.turnLean = 0;
+      state.landSpeed = 0;
       state.grounded = false;
       state.airTime = 0;
       if (root) {
@@ -516,7 +537,7 @@
     }
 
     return {
-      state, update, reset, input, setAim, setCamera, nextCamera, setSpeedScale,
+      state, update, reset, input, setAim, setCamera, nextCamera, swapShoulder, setSpeedScale,
       get camMode() { return camMode; },
       get aim() { return aim; },
       get camYaw() { return camYaw; }, set camYaw(v) { camYaw = v; },

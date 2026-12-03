@@ -41,16 +41,81 @@
   #status.hidden { opacity:0; }
   #status.error { color:var(--bad); letter-spacing:.04em; text-align:center; max-width:520px; line-height:1.6;
     font-family:var(--body); font-style:normal; font-weight:700; }
-  #ammo { color:var(--petal); font-variant-numeric:tabular-nums; }
+  #ammo { color:var(--petal); font-variant-numeric:tabular-nums; display:inline-block; }
   #ammo.empty { color:var(--daisy); }
-  #crosshair { position:fixed; left:50%; top:50%; width:8px; height:8px; margin:-4px 0 0 -4px;
-    background:var(--petal); border-radius:0; clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%);
-    box-shadow:none; pointer-events:none; transition:opacity .12s ease; }
+  #ammo.low { color:var(--bad); }
+  #ammo.swap { animation:ammoSwap .22s ease-out; }
+  @keyframes ammoSwap { from { transform:translateY(-4px); opacity:.2; } to { transform:none; opacity:1; } }
+  /* Crosshair: a diamond with four ticks that separate as the rifle blooms. */
+  #crosshair { position:fixed; left:50%; top:50%; width:0; height:0; --bloom:0px;
+    pointer-events:none; transition:opacity .12s ease; }
   #crosshair.hidden { opacity:0; }
+  #crosshair .cx-dot { position:absolute; left:-3px; top:-3px; width:6px; height:6px;
+    background:var(--petal); clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
+  #crosshair .cx-t { position:absolute; left:-1px; top:-1px; width:2px; height:7px;
+    background:var(--daisy); }
+  #crosshair .cx-t[data-d="0"] { transform:translate(0,calc(-8px - var(--bloom))); }
+  #crosshair .cx-t[data-d="1"] { transform:translate(calc(8px + var(--bloom)),0) rotate(90deg); }
+  #crosshair .cx-t[data-d="2"] { transform:translate(0,calc(8px + var(--bloom))); }
+  #crosshair .cx-t[data-d="3"] { transform:translate(calc(-8px - var(--bloom)),0) rotate(90deg); }
+  #crosshair.live .cx-dot { animation:cxSnap .18s ease-out; }
+  @keyframes cxSnap { from { transform:scale(1.9); } to { transform:scale(1); } }
   #hitmark { position:fixed; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
     border:2px solid var(--daisy); border-radius:0; pointer-events:none; opacity:0;
     transform:scale(.55); transition:opacity .07s ease-out, transform .12s ease-out; }
   #hitmark.on { opacity:1; transform:scale(1); }
+  #hitmark.head { border-color:var(--sun); }
+  #hitmark.kill { width:30px; height:30px; margin:-15px 0 0 -15px; border-color:var(--bad); }
+  /* Kill feed: last four eliminations, newest on top. */
+  #killfeed { position:fixed; right:16px; top:56px; z-index:7; display:grid; gap:4px;
+    justify-items:end; pointer-events:none; }
+  body:not(.sp-playing) #killfeed { display:none; }
+  #killfeed .kf { display:flex; align-items:center; gap:7px; padding:5px 9px;
+    background:rgba(37,24,69,.9); border:1px solid var(--line); clip-path:var(--cut-in);
+    font:800 9px var(--body); letter-spacing:.1em; color:var(--mute); animation:kfIn .22s ease-out; }
+  #killfeed .kf b { color:var(--petal); font-weight:800; }
+  #killfeed .kf i { font-style:normal; color:var(--violet); }
+  #killfeed .kf.b i { color:var(--bad); }
+  #killfeed .kf.out { animation:kfOut .3s ease-in forwards; }
+  @keyframes kfIn { from { transform:translateX(14px); opacity:0; } to { transform:none; opacity:1; } }
+  @keyframes kfOut { to { transform:translateX(14px); opacity:0; } }
+  /* Damage numbers, damage-direction arc and the hit vignette. */
+  #fx-layer { position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:8; }
+  .fx-num { position:absolute; left:0; top:0; white-space:nowrap; pointer-events:none;
+    font:italic 900 17px var(--display); letter-spacing:.04em; color:var(--daisy);
+    text-shadow:0 2px 0 rgba(26,16,48,.85), 0 0 10px rgba(26,16,48,.6);
+    will-change:transform, opacity; }
+  .fx-num.shield { color:var(--petal); font-size:15px; }
+  .fx-num.shard { color:#c9a2ff; font-size:21px; }
+  .fx-num.crit { color:var(--sun); font-size:22px; }
+  #dmg-dir { position:fixed; left:50%; top:50%; width:220px; height:220px; margin:-110px 0 0 -110px;
+    pointer-events:none; opacity:0; transition:opacity .16s ease; z-index:7; --ang:0rad; }
+  #dmg-dir.on { opacity:1; }
+  #dmg-dir i { position:absolute; inset:0; display:block; transform:rotate(var(--ang)); }
+  #dmg-dir i::before { content:""; position:absolute; left:50%; top:0; width:74px; height:16px;
+    margin-left:-37px; opacity:.85; clip-path:polygon(0 0,100% 0,50% 100%);
+    background:linear-gradient(180deg,var(--bad),rgba(255,84,104,0)); }
+  #dmg-dir.big i::before { width:92px; height:22px; margin-left:-46px; }
+  #dmg-vig { position:fixed; inset:0; pointer-events:none; opacity:0; z-index:5;
+    background:radial-gradient(circle at 50% 50%,transparent 52%,rgba(255,84,104,.42) 100%); }
+  #dmg-vig.on { animation:dmgVig .5s ease-out; }
+  @keyframes dmgVig { from { opacity:1; } to { opacity:0; } }
+  /* Reload bar: fills over the 1.45 s, so the wait has a visible end. */
+  #reload { position:fixed; left:50%; top:calc(50% + 34px); width:118px; height:4px; margin-left:-59px;
+    background:rgba(37,24,69,.9); border:1px solid var(--line); opacity:0;
+    transition:opacity .12s ease; pointer-events:none; z-index:6; }
+  #reload.on { opacity:1; }
+  #reload i { display:block; height:100%; width:0; background:var(--daisy); transition:width .08s linear; }
+  /* Weapon slots: four chips, bottom left, the active one in violet. */
+  #slots { position:fixed; left:16px; bottom:16px; z-index:6; display:flex; gap:5px; pointer-events:none; }
+  #slots i { font:italic 800 9px var(--display); letter-spacing:.12em; color:var(--mute);
+    background:rgba(37,24,69,.9); border:1px solid var(--line); clip-path:var(--cut-in);
+    padding:5px 8px 4px; font-style:normal; transition:color .12s ease, background .12s ease; }
+  #slots i.on { color:var(--night); background:var(--violet); border-color:var(--violet); }
+  body:not(.sp-playing) #slots { display:none; }
+  #toast.big { color:var(--petal); border-color:var(--violet); }
+  #bh-team-a.pop, #bh-team-b.pop { animation:scorePop .38s cubic-bezier(.2,1.6,.4,1); }
+  @keyframes scorePop { 0% { transform:scale(.7); } 60% { transform:scale(1.45); color:var(--daisy); } 100% { transform:scale(1); } }
   #toast { position:fixed; left:50%; top:calc(50% + 34px); transform:translateX(-50%);
     padding:8px 15px; border-radius:0; clip-path:var(--cut-in); background:rgba(37,24,69,.92); color:var(--daisy);
     border:1px solid var(--line); font:800 10px var(--body); letter-spacing:.16em; pointer-events:none;
@@ -255,6 +320,7 @@
     <div><span id="mGround" class="ground">GROUND</span></div>
     <div>CAM <span id="mCam">CHASE</span></div>
     <div>FPS <span id="mFps">60</span></div>
+    <div>SLOT <span id="wname">RIFLE</span></div>
     <div>AMMO <span id="ammo">30 / 30</span></div>
   </div>
   <div class="meta"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
@@ -277,11 +343,20 @@
     <span class="bh-score"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
   </div>
 </div>
-<div id="crosshair" class="hidden"></div>
+<div id="crosshair" class="hidden">
+  <span class="cx-dot"></span>
+  <i class="cx-t" data-d="0"></i><i class="cx-t" data-d="1"></i><i class="cx-t" data-d="2"></i><i class="cx-t" data-d="3"></i>
+</div>
+<div id="reload"><i id="reload-fill"></i></div>
+<div id="fx-layer"></div>
+<div id="dmg-dir"><i></i></div>
+<div id="dmg-vig"></div>
 <div id="hitmark"></div>
 <div id="toast"></div>
-<div id="gunhint">HOLD F TO RAISE THE RIFLE &middot; LEFT CLICK SHOOTS</div>
+<div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; 1-4 SWITCH &middot; M MUTES</div>
+<div id="slots"><i>1 RIFLE</i><i>2 PISTOL</i><i>3 KNIFE</i><i>4 GRENADE</i></div>
 <div id="mp-status"></div>
+<div id="killfeed"></div>
 <div id="duel-status"></div>
 <div id="hint" class="hidden">CLICK TO LOOK</div>
 <div id="status">LOADING ARENA&hellip;</div>
@@ -290,21 +365,23 @@
 <script src="vendor/babylon.glTF2FileLoader.js"></script>
 <script src="assets/quaternius-mannequin.js?v=3"></script>
 <script src="js/world.js?v=3"></script>
-<script src="js/controller.js?v=16"></script>
+<script src="js/controller.js?v=17"></script>
 <script src="js/animations.js?v=28"></script>
 <script src="js/footik.js?v=8"></script>
-<script src="js/fx.js?v=1"></script>
+<script src="js/fx.js?v=5"></script>
+<script src="js/juice.js?v=1"></script>
+<script src="js/audio.js?v=2"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=2"></script>
-<script src="js/battle.js?v=11"></script>
+<script src="js/battle.js?v=15"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=10"></script>
-<script src="js/weapon.js?v=8"></script>
+<script src="js/weapon.js?v=11"></script>
 <script src="js/grab.js?v=3"></script>
-<script src="js/main.js?v=87"></script>
+<script src="js/main.js?v=90"></script>
 <script src="js/menu.js?v=9"></script>
 </body>
 </html>

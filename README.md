@@ -55,7 +55,10 @@ offline build falls back to Arial Narrow and the system UI font.
 | `js/controller.js` | third-person capsule controller + spring-arm camera |
 | `js/animations.js` | speed-driven blending of idle/walk/jog/sprint/jump/land |
 | `js/footik.js` | per-foot ground probes, pelvis drop, 2-bone leg IK, foot leveling |
-| `js/weapon.js` | hitscan rifle, recoil, tracer, impact FX, Shard shots on `Q` |
+| `js/fx.js` | procedural muzzle flash, tracers, ricochets, surface sparks, dust, shells, dropped mags, ambient motes, grenade blasts, pixel dissolve |
+| `js/juice.js` | floating damage numbers, damage-direction arc, hit vignette |
+| `js/audio.js` | WebAudio bus: Kenney CC0 foley plus synthesised shots/blasts, distance falloff and stereo panning |
+| `js/weapon.js` | four slots (rifle / pistol / knife / grenade), recoil + fov kick, shells, surface impacts, reload bar, grenade arc + blast, Shard shots on `Q` |
 | `js/shields.js` | shield-core and Shard rules, pure logic |
 | `js/battle.js` | 3v3 bots, Shard economy runtime, battle HUD |
 | `vendor/babylon.js` | vendored Babylon UMD core build |
@@ -64,6 +67,7 @@ offline build falls back to Arial Narrow and the system UI font.
 | `game-ready/character_rifle.glb` | what the game loads: character + skeleton + 47 clips, rifle baked onto `DEF-hand.R` |
 | `game-ready/quaternius_mannequin.glb` | source character + skeleton + 46 clips, no rifle |
 | `game-ready/pirate_rifle.glb` | stylized rifle source, baked into `character_rifle.glb` |
+| `audio/` | 17 CC0 impact/footstep samples by Kenney, plus `LICENSE-kenney.txt` |
 | `tools/stride.cjs` | measures a clip's authored ground speed from its keyframes |
 | `tools/pack-character.mjs` | packs the source glTF into that GLB |
 | `tools/anim-src/quaternius/` | CC0 source glTF, bin and license |
@@ -95,7 +99,8 @@ colliders so the movement can be measured.
 
 - **Controls:** W/S forward and back, A/D strafe (camera-relative), Shift
   sprint, Space jump, T reset, R carry/throw, mouse look (click to capture, Esc to
-  release), hold right mouse to aim, U cycles the camera.
+  release), hold right mouse to aim, V swaps the aiming shoulder, U cycles the
+  camera, 1-4 pick rifle/pistol/knife/grenade, M mutes audio.
 - **Aim:** holding right mouse eases the spring arm in from 4.3 m to 1.75 m
   over the right shoulder, raises the pivot to the head and narrows the field
   of view from 0.8 to 0.62 rad. Releasing it eases back out; the same rates

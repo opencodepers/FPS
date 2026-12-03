@@ -36,6 +36,17 @@
   camera.maxZ = 300;
   camera.fov = 0.92;
 
+  // Game feel: one fx instance shared by the weapon, the player and the bots
+  // (shells, dust and sparks come out of the same pools), plus the screen-space
+  // layer for damage numbers and the damage-direction arc.
+  const fx = window.createFx ? window.createFx(scene, camera) : null;
+  const feel = window.createJuice ? window.createJuice(scene, camera) : null;
+  // One audio bus for shots, impacts, footsteps, blasts and hit feedback.
+  const audio = window.createAudio ? window.createAudio(scene, camera) : null;
+  window.__fx = fx;
+  window.__juice = feel;
+  window.__audio = audio;
+
   // Juice: bloom is what makes the muzzle flash, tracers and sparks read as
   // light instead of flat geometry; the vignette keeps the eye in the middle.
   if (BABYLON.DefaultRenderingPipeline) {
@@ -119,6 +130,18 @@
       if (window.__weapon) window.__weapon.reset();
     }
     if (e.code === "KeyU" && window.__player && window.__player.nextCamera) window.__player.nextCamera();
+    if (e.code === "KeyV" && window.__player && window.__player.swapShoulder) window.__player.swapShoulder();
+    if (e.code === "KeyM" && !e.repeat && audio) {
+      const off = audio.toggleMute();
+      const toast = document.getElementById("toast");
+      if (toast) {
+        toast.textContent = off ? "AUDIO MUTED" : "AUDIO ON";
+        toast.classList.remove("on");
+        void toast.offsetWidth;
+        toast.classList.add("on", "big");
+        setTimeout(() => toast.classList.remove("on"), 900);
+      }
+    }
   });
   addEventListener("keyup", (e) => keys.delete(e.code));
   addEventListener("blur", () => keys.clear());
@@ -421,7 +444,12 @@
     // Hitscan rifle on top of the baked gun: F (or right mouse) raises it, left
     // mouse fires. The muzzle is measured from the barrel mesh in the hand
     // bone's frame, so it tracks every pose.
-    weapon = window.createWeapon(scene, { camera, player, skinned, statusEl, battle });
+    // Every baked rifle mesh, so the other slots can hide it and hold a prop.
+    const rifleParts = imported.filter((m) => isRifle(m.name) && m.getTotalVertices && m.getTotalVertices() > 0);
+    weapon = window.createWeapon(scene, {
+      camera, player, skinned, statusEl, battle, fx, audio, rifleParts,
+      colliders: arena.colliders,
+    });
     window.__weapon = weapon;
 
     // Carry and fling: hold R on a prop, release to throw it.
@@ -466,6 +494,9 @@
   let camShown = -1;
   let fps = 60;
   let loopDt = 1 / 60;
+  const feet = new BABYLON.Vector3();
+  let stepAcc = 0;
+  let wasSprinting = false;
 
   // TEMP debug camera: ?cam=x,y,z,tx,ty,tz
   const dbgMatch = /[?&]cam=([^&]+)/.exec(location.search);
@@ -496,8 +527,27 @@
 
   if (forceRun) dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
 
+  // Kill slow motion: a short dip in world time, eased back to normal. Set by
+  // js/battle.js through window.__spSlowmo, never by gameplay input.
+  let timeScale = 1;
+  let slowScale = 0.34;
+  let slowTimer = 0;
+  window.__spSlowmo = (scale, dur) => {
+    slowScale = Math.max(0.2, Math.min(1, Number(scale) || 0.34));
+    slowTimer = Math.max(0, Number(dur) || 0.3);
+  };
+
   engine.runRenderLoop(() => {
-    const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    // rawDt keeps the HUD honest during slow motion; the sim gets scaled dt.
+    const rawDt = Math.min(engine.getDeltaTime() / 1000, 0.05);
+    if (slowTimer > 0) {
+      slowTimer -= rawDt;
+      timeScale += (slowScale - timeScale) * (1 - Math.exp(-20 * rawDt));
+    } else {
+      timeScale += (1 - timeScale) * (1 - Math.exp(-7 * rawDt));
+      if (timeScale > 0.995) timeScale = 1;
+    }
+    const dt = rawDt * timeScale;
     loopDt = dt;
     if (player && animator) {
       // Keep the character and follow camera alive in the lobby, but never
@@ -513,9 +563,46 @@
       const rifleUp = playing && (aiming || forceAim || forceHold || keys.has("KeyF"));
       if (player.setAim) player.setAim(playing && (aiming || forceAim));
       player.update(dt, cmd);
+      // Idle breathing: a few millimetres of drift so a standing shot is never
+      // dead still. The lobby hero camera overwrites it, so the menu is safe.
+      if (playing && player.state.grounded && player.state.speed < 0.2) {
+        const breathe = performance.now() / 1000;
+        camera.position.y += Math.sin(breathe * 1.7) * 0.0045;
+        camera.position.x += Math.sin(breathe * 0.9) * 0.003;
+      }
       if (battle) battle.update(dt);
       if (net) net.update(dt);
       if (grab) grab.update(dt);
+      // Footfall and landing dust. Touchdown comes from the controller, stride
+      // distance drives the footsteps, so both work at any speed and on slopes.
+      if (fx) {
+        const st = player.state;
+        feet.set(st.pos.x, st.pos.y + 0.04, st.pos.z);
+        if (st.justLanded) fx.dustPuff(feet, 8 + Math.round(16 * st.landSpeed), 0.8 + st.landSpeed);
+        const sprinting = st.grounded && st.speed > 4.6;
+        if (sprinting && !wasSprinting) fx.dustPuff(feet, 9, 1.15);
+        // Letting go of sprint at speed kicks up a skid.
+        if (!sprinting && wasSprinting && st.grounded && st.speed > 3) fx.dustPuff(feet, 10, 1.05);
+        wasSprinting = sprinting;
+        if (fx.setAmbient) fx.setAmbient(playing);
+        if (st.grounded && st.speed > 1.2) {
+          stepAcc += st.speed * dt;
+          if (stepAcc >= (sprinting ? 1.9 : 1.45)) {
+            stepAcc = 0;
+            fx.dustPuff(feet, sprinting ? 5 : 3, 0.65);
+            if (audio) {
+              // What is underfoot decides the footstep sample.
+              const probe = new BABYLON.Ray(feet.add(new BABYLON.Vector3(0, 0.15, 0)), BABYLON.Axis.Down, 0.6);
+              const under = scene.pickWithRay(probe, (m) => !!m.isPickable);
+              const name = under && under.hit ? under.pickedMesh.name : "";
+              audio.step(/wood|crate|plank|pallet/i.test(name) ? "wood"
+                : /metal|steel|plate|rail|grate/i.test(name) ? "metal"
+                : /sand|floor|ground|dune/i.test(name) ? "sand" : "concrete", feet);
+            }
+          }
+        } else stepAcc = 0;
+      }
+      if (feel) feel.update(dt);
       const back = cmd.forward < 0 && cmd.right === 0;
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
       if (weapon) weapon.update(dt, rifleUp, playing && (aiming || forceAim));
@@ -531,7 +618,7 @@
       if (groundEl) groundEl.classList.toggle("air", !player.state.grounded);
     }
 
-    fps += (1 / Math.max(dt, 1e-4) - fps) * 0.08;
+    fps += (1 / Math.max(rawDt, 1e-4) - fps) * 0.08;
     if (fpsEl) fpsEl.textContent = Math.round(fps);
     if (dbgCam && dbgCam.length === 6 && dbgCam.every((n) => Number.isFinite(n))) {
       camera.position.set(dbgCam[0], dbgCam[1], dbgCam[2]);
