@@ -4,15 +4,22 @@
    One layer, no overrides: anything visual about the menu is here. */
 
 :root{
-  --bg:#0a0910;
-  --panel:rgba(12,11,18,.9);
-  --panel-solid:#111019;
-  --line:rgba(255,255,255,.13);
-  --ink:#f4f2f8;
-  --muted:#9691a4;
-  --violet:#b58aff;
-  --violet-ink:#12101a;
-  --ok:#5ad07f;
+  /* Shatter Sling brand identity v1.0 — the single source of colour. */
+  --night:#1a1030; --dusk:#251845; --plum:#33235a; --line:#4a3a78;
+  --petal:#fff1dc; --mute:#b0a5cf;
+  --violet:#8d6bff; --violet-d:#5237c4;
+  --daisy:#ff8a1f; --daisy-d:#b24f00;
+  --sun:#ffd27a; --ok:#58e0a0; --bad:#ff5468;
+  /* legacy names the match HUD and lobby already read */
+  --bg:var(--night); --panel:rgba(37,24,69,.92); --panel-solid:var(--dusk);
+  --ink:var(--petal); --muted:var(--mute); --violet-ink:#12082a;
+  --gold:var(--sun); --danger:var(--bad);
+  /* shape: two cut corners, top-left and bottom-right */
+  --cut:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+  --cut-in:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
+  --cut-lg:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px);
+  /* feel */
+  --press:70ms ease-out; --snap:140ms cubic-bezier(.3,1.4,.5,1); --break:500ms cubic-bezier(.2,.9,.25,1);
   --display:"Barlow Condensed","Arial Narrow",Impact,sans-serif;
   --body:"Nunito",Inter,ui-sans-serif,system-ui,"Segoe UI",sans-serif;
 }
@@ -21,25 +28,25 @@ html,body{background:var(--bg)}
 
 /* ---- Pause ----------------------------------------------------------- */
 #sp-pause{z-index:30;display:grid;place-items:center;background:rgba(6,5,10,.86);backdrop-filter:blur(6px)}
-.sp-pause-box{width:min(390px,88vw);padding:34px;background:var(--panel-solid);border:1px solid #3f3a4d;text-align:center}
+.sp-pause-box{width:min(390px,88vw);padding:34px;background:var(--panel-solid);border:1px solid var(--line);border-radius:0;clip-path:var(--cut-lg);text-align:center}
 .sp-pause-box>small{font:800 8px var(--body);letter-spacing:3.2px;color:var(--violet)}
 .sp-pause-box h2{margin:14px 0 24px}
-.sp-secondary{width:100%;min-height:46px;margin-top:9px;background:rgba(255,255,255,.05);border:1px solid #5b5669;
+.sp-secondary{width:100%;min-height:46px;margin-top:9px;background:rgba(255,255,255,.05);border:1px solid var(--line);
   color:var(--ink);font:800 9px var(--body);letter-spacing:1.9px;transition:border-color .15s,background .15s}
 .sp-secondary:hover{border-color:var(--ink);background:rgba(255,255,255,.1)}
 .sp-pause-box .sp-primary{width:100%}
 
 /* ---- Battle HUD ------------------------------------------------------ */
 #battle-hud{position:fixed;left:16px;bottom:16px;z-index:6;width:242px;padding:10px 12px 9px;pointer-events:none;
-  background:rgba(11,10,17,.85);border:1px solid var(--line);border-left:3px solid var(--core,var(--violet));
-  color:#e9edf5;font-family:var(--body);font-variant-numeric:tabular-nums;transition:opacity .2s ease}
+  background:rgba(37,24,69,.9);border:1px solid var(--line);border-left:3px solid var(--core,var(--violet));
+  clip-path:var(--cut-lg);color:var(--petal);font-family:var(--body);font-variant-numeric:tabular-nums;transition:opacity .2s ease}
 body:not(.sp-playing) #battle-hud{opacity:0}
 #battle-hud .bh-top{display:flex;align-items:baseline;gap:7px}
 #battle-hud .bh-top b{font:italic 800 15px var(--display);letter-spacing:1.1px;color:var(--core,var(--violet))}
 #battle-hud .bh-top span{font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}
 #battle-hud .bh-top i{margin-left:auto;font-style:normal;font:800 7px var(--body);letter-spacing:1.2px;color:var(--muted)}
 #battle-hud .bh-bars{margin-top:6px;display:grid;gap:4px}
-#battle-hud .bh-bar{height:6px;background:rgba(255,255,255,.12);overflow:hidden}
+#battle-hud .bh-bar{height:6px;background:var(--plum);overflow:hidden}
 #battle-hud .bh-bar i{display:block;height:100%;width:100%;transition:width .12s linear}
 #battle-hud .bh-shield i{background:var(--core,var(--violet))}
 #battle-hud .bh-hp{height:4px}
@@ -47,10 +54,10 @@ body:not(.sp-playing) #battle-hud{opacity:0}
 #battle-hud .bh-bottom{margin-top:7px;display:flex;align-items:center;justify-content:space-between;
   font:800 8px var(--body);letter-spacing:1.2px;color:var(--muted)}
 #battle-hud .bh-shards b{font-size:12px;color:var(--core,var(--violet))}
-#battle-hud kbd{font:inherit;font-size:7px;padding:1px 5px;border:1px solid rgba(255,255,255,.22);border-radius:3px;color:#e9edf5}
-#battle-hud .bh-score{display:flex;align-items:center;gap:6px;font-size:9px;color:#e9edf5}
+#battle-hud kbd{font:italic 800 8px var(--display);padding:1px 5px;border:0;border-radius:0;clip-path:var(--cut-in);background:var(--plum);color:var(--petal)}
+#battle-hud .bh-score{display:flex;align-items:center;gap:6px;font-size:9px;color:var(--petal)}
 #battle-hud .bh-score b{font:italic 800 15px var(--display)}
-#battle-hud .bh-score em{font-style:normal;color:#6f6b7a}
+#battle-hud .bh-score em{font-style:normal;color:var(--mute)}
 #battle-hud .bh-round{color:var(--violet);font-size:7px;letter-spacing:1.4px}
 
 /* ---- Match-only furniture -------------------------------------------- */
@@ -69,7 +76,7 @@ body:not(.sp-playing) #status{display:none!important}
 /* Multiplayer room badge: hidden until a room is actually joined. */
 #mp-status{position:fixed;top:14px;right:16px;z-index:7;display:none;padding:6px 10px;
   font:800 8px/1 var(--body);letter-spacing:1.6px;color:var(--violet);
-  background:rgba(10,9,18,.82);border:1px solid rgba(181,138,255,.32)}
+  background:rgba(37,24,69,.9);border:1px solid var(--line);border-left:3px solid var(--violet);clip-path:var(--cut-in)}
 #mp-status.on{display:block}
 
 /* Lobby server list: open rooms only, one row per server. */
@@ -77,21 +84,21 @@ body:not(.sp-playing) #status{display:none!important}
 .sp-room{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
   padding:7px 9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
   color:inherit;font:inherit;cursor:pointer;text-align:left}
-.sp-room b{font:italic 800 12px var(--display);letter-spacing:1.1px;color:#fff}
+.sp-room b{font:italic 800 12px var(--display);letter-spacing:1.1px;color:var(--petal)}
 .sp-room span{font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}
-.sp-room:hover{background:rgba(181,138,255,.14);border-color:rgba(181,138,255,.4)}
-.sp-room.is-active{background:rgba(181,138,255,.2);border-color:var(--violet)}
+.sp-room:hover{background:rgba(141,107,255,.14);border-color:rgba(141,107,255,.4)}
+.sp-room.is-active{background:rgba(141,107,255,.2);border-color:var(--violet)}
 .sp-room.is-empty{cursor:default;justify-content:center;font:800 7px var(--body);letter-spacing:1.4px;color:var(--muted)}
 
 /* Duel button and the 3-2-1 overlay. */
 .sp-secondary{display:block;width:100%;margin-top:6px;padding:9px 10px;cursor:pointer;
-  background:transparent;border:1px solid rgba(181,138,255,.45);color:var(--violet);
+  background:transparent;border:1px solid rgba(141,107,255,.45);color:var(--violet);
   font:italic 800 12px var(--display);letter-spacing:1.6px}
-.sp-secondary:hover:not(:disabled){background:rgba(181,138,255,.16)}
+.sp-secondary:hover:not(:disabled){background:rgba(141,107,255,.16)}
 .sp-secondary:disabled{opacity:.4;cursor:default}
 #duel-status{position:fixed;inset:0;display:none;align-items:center;justify-content:center;
   z-index:9;pointer-events:none;font:italic 800 92px var(--display);letter-spacing:6px;
-  color:#fff;text-shadow:0 0 26px rgba(181,138,255,.65)}
+  color:var(--petal);text-shadow:none}
 #duel-status.on{display:flex}
 #duel-status:not(.go){font-size:26px;letter-spacing:3px;color:var(--violet)}
 #duel-status.go{animation:duelPop .5s ease-out}
@@ -100,12 +107,17 @@ body:not(.sp-playing) #status{display:none!important}
 /* Custom room: name, target score, create. */
 .sp-newroom{display:grid;grid-template-columns:1fr auto;gap:5px;margin:0 0 10px}
 .sp-newroom input{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.14);
-  color:#fff;padding:7px 8px;font:800 9px var(--body);letter-spacing:1.2px;min-width:0}
+  color:var(--petal);padding:7px 8px;font:800 9px var(--body);letter-spacing:1.2px;min-width:0}
 .sp-newroom input::placeholder{color:var(--muted)}
 .sp-newroom .sp-rounds{display:flex;align-items:center;gap:5px;font:800 7px var(--body);
   letter-spacing:1.1px;color:var(--muted)}
 .sp-newroom .sp-rounds input{width:52px;text-align:center;padding:6px 2px}
 .sp-newroom button{grid-column:1 / -1;padding:7px 8px;cursor:pointer;background:transparent;
-  border:1px solid rgba(181,138,255,.45);color:var(--violet);
+  border:1px solid rgba(141,107,255,.45);color:var(--violet);
   font:italic 800 10px var(--display);letter-spacing:1.6px}
-.sp-newroom button:hover{background:rgba(181,138,255,.16)}
+.sp-newroom button:hover{background:rgba(141,107,255,.16)}
+
+/* Link to the standalone Namaqualand test map. */
+a.sp-secondary{display:block;text-decoration:none;text-align:center;line-height:1.5;font-style:normal;padding:10px 12px}
+.sp-demo-link{margin-top:6px;border-style:dashed;border-color:rgba(141,107,255,.45);color:var(--muted)}
+.sp-demo-link:hover{color:var(--ink);border-color:var(--violet);background:rgba(141,107,255,.12)}

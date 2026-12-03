@@ -10,7 +10,7 @@
 (() => {
   "use strict";
   const S = window.Shards;
-  const TEAM_HEX = ["#4fc3ff", "#ff6a5a"];
+  const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
   const CHARACTER = "game-ready/character_rifle.glb?v=11";
   const SEND_EVERY = 0.066;    // 15 Hz
   const SMOOTH = 14;           // easing toward the last broadcast
@@ -101,32 +101,10 @@
     }
 
     // ---- nameplate ---------------------------------------------------------
+    // Built by js/nameplate.js so bots and humans are the same object with the
+    // same team colour.
     function nameplate(p, team) {
-      const tex = new BABYLON.DynamicTexture("mpName" + p.id, { width: 256, height: 64 }, scene, false);
-      const ctx = tex.getContext();
-      ctx.clearRect(0, 0, 256, 64);
-      ctx.textAlign = "center";
-      ctx.font = "bold 27px Barlow Condensed, Arial, sans-serif";
-      ctx.fillStyle = TEAM_HEX[team] || TEAM_HEX[0];
-      ctx.fillText(String(p.n || "OPERATOR").toUpperCase(), 128, 32);
-      ctx.font = "bold 16px Arial, sans-serif";
-      ctx.fillStyle = "rgba(255,255,255,0.6)";
-      ctx.fillText(String(p.k || "").toUpperCase(), 128, 54);
-      tex.update();
-      tex.hasAlpha = true;
-      const mat = new BABYLON.StandardMaterial("mpNameMat" + p.id, scene);
-      mat.emissiveTexture = tex;
-      mat.opacityTexture = tex;
-      mat.diffuseColor = BABYLON.Color3.Black();
-      mat.specularColor = BABYLON.Color3.Black();
-      mat.disableLighting = true;
-      mat.backFaceCulling = false;
-      mat.freeze();
-      const plane = BABYLON.MeshBuilder.CreatePlane("mpName" + p.id, { width: 1.15, height: 0.29 }, scene);
-      plane.material = mat;
-      plane.billboardMode = BABYLON.Mesh.BILLBOARDMODE_ALL;
-      plane.isPickable = false;
-      return plane;
+      return window.makeNameplate(scene, { id: "mp" + p.id, name: p.n || "OPERATOR", sub: p.k, team });
     }
 
     // Team ring at the feet: one unlit disc, no lights involved.
@@ -202,6 +180,7 @@
         if (remotes.get(remote.id) !== remote) return;   // left while loading
         const inst = asset.instantiateModelsToScene((n) => "mp" + remote.id + "_" + n, false, { doNotInstantiate: true });
         for (const node of inst.rootNodes) node.parent = remote.root;
+        if (window.paintMannequinTeam) window.paintMannequinTeam(remote.root.getChildMeshes(), remote.team);
         for (const mesh of remote.root.getChildMeshes()) {
           if (mesh === remote.ring || mesh === remote.plate) continue;
           mesh.isPickable = true;

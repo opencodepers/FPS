@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Namaqualand — Test Map</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M19 1 7 18h7l-2 13 12-18h-7z' fill='%234B7CFF'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/demo.css?v=1">
+</head>
+<body>
+<canvas id="demo-canvas" touch-action="none"></canvas>
+
+<div id="demo-hud">
+  <div class="dm-title">NAMAQUALAND <em>TEST MAP</em></div>
+  <div class="dm-stats" id="dm-stats">warming up…</div>
+  <div class="dm-keys">
+    <kbd>W A S D</kbd> move
+    <kbd>SHIFT</kbd> sprint
+    <kbd>SPACE</kbd> jump
+    <kbd>V</kbd> fly
+    <kbd>R</kbd> respawn
+    <kbd>ESC</kbd> release
+  </div>
+  <a class="dm-back" href="index.html">← BACK TO SHATTER SLING</a>
+</div>
+
+<div id="dm-hint">CLICK TO LOOK</div>
+
+<div id="dm-loading">
+  <div class="dm-load-title">NAMAQUALAND</div>
+  <div class="dm-bar"><i id="dm-fill"></i></div>
+  <div class="dm-load-status" id="dm-status">LOADING SCANS…</div>
+</div>
+
+<script src="vendor/babylon.js"></script>
+<script src="vendor/babylon.glTF2FileLoader.js"></script>
+<script src="js/demo.js?v=1"></script>
+</body>
+</html>

@@ -19,7 +19,7 @@
   const ROUND_POINTS = 10;      // shatters that take a single round
   const SPEED_FLOOR = 0.84;     // keeps the Bastion penalty from feeling broken
 
-  const TEAM_HEX = ["#4fc3ff", "#ff6a5a"];
+  const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
 
   function material(scene, name, hex, emissiveHex, alpha) {
     const m = new BABYLON.StandardMaterial(name, scene);
@@ -71,6 +71,52 @@
     let playerCoreKey = "aegis";
     let downTimer = 0;
 
+    // ---- bot avatars: the player/remote operator character ----------------
+    // Same GLB as the player and the remote operators: one container, cloned
+    // per bot so each gets its own skeleton and animation groups while the
+    // materials and textures stay shared.
+    const BOT_CHARACTER = "game-ready/character_rifle.glb?v=11";
+    let botContainer = null;
+    let botLoading = null;
+    const botWaiters = [];
+    function ensureBotCharacter(cb) {
+      if (botContainer) { cb(botContainer); return; }
+      botWaiters.push(cb);
+      if (botLoading) return;
+      botLoading = (BABYLON.SceneLoader.LoadAssetContainerAsync
+        ? BABYLON.SceneLoader.LoadAssetContainerAsync("", BOT_CHARACTER, scene)
+        : new Promise((res, rej) => BABYLON.SceneLoader.LoadAssetContainer("", BOT_CHARACTER, scene, res, null, rej)))
+        .then((loaded) => {
+          botContainer = loaded;
+          botLoading = null;
+          for (const fn of botWaiters.splice(0)) fn(loaded);
+        })
+        .catch((err) => {
+          botLoading = null;
+          botWaiters.length = 0;
+          console.warn("bot character could not load:", err && err.message);
+        });
+    }
+
+    // One clip at a time, exactly like the remote operators: idle standing,
+    // aim-run while moving. Both are rifle clips, so the bot never drops its gun.
+    function playBotMode(bot, moving) {
+      const mode = moving ? "run" : "idle";
+      if (bot.mode === mode) return;
+      const want = moving ? bot.run : bot.idle;
+      if (!want) return;
+      bot.mode = mode;
+      for (const g of bot.groups) if (g !== want && g.isPlaying) g.stop();
+      if (!want.isPlaying) want.start(true);
+    }
+
+    const setBotActive = (bot, on) => {
+      bot.root.setEnabled(on);
+      if (on) return;
+      for (const g of bot.groups) if (g.isPlaying) g.stop();
+      bot.mode = "";
+    };
+
     // ---- build bots -------------------------------------------------------
     function buildBot(id, team, coreKey) {
       const core = S.coreOf(coreKey);
@@ -78,28 +124,38 @@
       const shieldMat = material(scene, "bhShield" + id, "#000000", core.color, 0.16);
       const crystalMat = material(scene, "bhCrystal" + id, "#000000", core.color, null);
 
+      // Team colour has to survive on a shared character texture, so it rides a
+      // thin ring on the floor, the same read as the remote operators' rings.
+      const ring = BABYLON.MeshBuilder.CreateTorus("bot" + id + "_ring", { diameter: 1.3, thickness: 0.07, tessellation: 28 }, scene);
+      ring.parent = root;
+      ring.position.y = 0.03;
+      ring.material = bodyMat[team];
+      ring.isPickable = false;
+
+      // Placeholder body: only ever seen if the character asset fails to load.
+      const stub = new BABYLON.TransformNode("bot" + id + "_stub", scene);
+      stub.parent = root;
+
       const torso = BABYLON.MeshBuilder.CreateCylinder("bot" + id + "_torso", { diameter: 0.62, height: 1.05, tessellation: 10 }, scene);
-      torso.parent = root;
+      torso.parent = stub;
       torso.position.y = 1.12;
       torso.material = bodyMat[team];
 
       const head = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_head", { diameter: 0.36, segments: 8 }, scene);
-      head.parent = root;
+      head.parent = stub;
       head.position.y = 1.82;
       head.material = headMat;
 
       const gun = BABYLON.MeshBuilder.CreateBox("bot" + id + "_rifle", { width: 0.12, height: 0.12, depth: 0.9 }, scene);
-      gun.parent = root;
+      gun.parent = stub;
       gun.position.set(0.3, 1.4, 0.42);
       gun.material = limbMat;
 
-      const legs = [];
       for (let i = 0; i < 2; i++) {
         const leg = BABYLON.MeshBuilder.CreateCylinder("bot" + id + "_leg" + i, { diameter: 0.22, height: 0.9, tessellation: 8 }, scene);
-        leg.parent = root;
+        leg.parent = stub;
         leg.position.set(i === 0 ? -0.16 : 0.16, 0.45, 0);
         leg.material = limbMat;
-        legs.push(leg);
       }
 
       const shield = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_shield", { diameter: 1.55, segments: 12 }, scene);
@@ -107,6 +163,17 @@
       shield.position.y = 1.0;
       shield.material = shieldMat;
       shield.isPickable = false;
+
+      // Same nameplate the remote operators wear: squad label on top, core
+      // underneath, both readable at range because the plate billboards.
+      const label = (team === TEAM_A ? "A" : "B") + (id >= 10 ? id - 9 : id + 1);
+      const plate = window.makeNameplate
+        ? window.makeNameplate(scene, { id: "bot" + id, name: "BOT " + label, sub: core.name, team })
+        : null;
+      if (plate) {
+        plate.parent = root;
+        plate.position.y = 2.3;
+      }
 
       const crystal = BABYLON.MeshBuilder.CreatePolyhedron("bot" + id + "_crystal", { type: 1, size: 0.15 }, scene);
       crystal.parent = root;
@@ -120,12 +187,13 @@
         team,
         fighter: S.fighter(coreKey),
         root,
+        stub,
         shieldMesh: shield,
         crystal,
-        legs,
-        torso,
-        torsoY: 1.12,
-        phase: 0,
+        groups: [],
+        idle: null,
+        run: null,
+        mode: "",
         pos: root.position,
         alive: true,
         respawn: 0,
@@ -134,8 +202,31 @@
         strafeTimer: 1 + Math.random(),
         yaw: 0,
       };
-      for (const mesh of [torso, head, gun, ...root.getChildMeshes()]) mesh.metadata = { bot };
+      for (const mesh of stub.getChildMeshes()) mesh.metadata = { bot };
       bots.push(bot);
+
+      ensureBotCharacter((asset) => {
+        if (!bots.includes(bot)) return;
+        const prefix = "bot" + id + "_";
+        const inst = asset.instantiateModelsToScene((n) => prefix + n, false, { doNotInstantiate: true });
+        for (const node of inst.rootNodes) node.parent = root;
+        if (window.paintMannequinTeam) window.paintMannequinTeam(root.getChildMeshes(), team);
+        bot.groups = inst.animationGroups || [];
+        for (const g of bot.groups) g.stop();
+        const clip = (name) => bot.groups.find((g) => g.name === prefix + name)
+          || bot.groups.find((g) => new RegExp("_" + name + "$", "i").test(g.name) && !/Crouch/i.test(g.name)) || null;
+        bot.idle = clip("Idle_Loop");
+        bot.run = clip("Aim_Run_Loop");
+        bot.mode = "";
+        for (const mesh of root.getChildMeshes()) {
+          if (mesh === ring || mesh === shield || mesh === crystal || mesh === plate) continue;
+          mesh.metadata = { bot };
+          mesh.isPickable = true;
+          mesh.receiveShadows = false;
+        }
+        if (bot.stub) { bot.stub.dispose(false, false); bot.stub = null; }
+        playBotMode(bot, false);
+      });
       return bot;
     }
 
@@ -161,7 +252,7 @@
         bot.benched = !keep;
         bot.alive = keep;
         bot.respawn = 0;
-        bot.root.setEnabled(keep);
+        setBotActive(bot, keep);
         if (keep) bot.pos.copyFrom(spawnPoint(bot.team, slot));
       }
     }
@@ -206,7 +297,7 @@
       bot.alive = !bot.benched;
       bot.respawn = 0;
       bot.pos.copyFrom(spawnPoint(bot.team, index));
-      bot.root.setEnabled(!bot.benched);
+      setBotActive(bot, !bot.benched);
     }
 
     function startMatch() {
@@ -259,7 +350,7 @@
       score[killerTeam] += 1;
       bot.alive = false;
       bot.respawn = RESPAWN;
-      bot.root.setEnabled(false);
+      setBotActive(bot, false);
       if (score[killerTeam] >= ROUND_POINTS) roundOver(killerTeam);
     }
 
@@ -457,14 +548,11 @@
       bot.pos.addInPlace(move.scaleInPlace(speed * dt));
       resolveCollision(bot.pos);
 
-      // These bots are primitives, so they walk with a procedural cycle: legs
-      // swing against each other and the torso bobs with the stride, which reads
-      // as movement without a skinned clip or a second skeleton.
-      bot.phase += dt * (7 + speed) * stride;
-      const swing = Math.sin(bot.phase) * 0.55 * stride;
-      bot.legs[0].rotation.x = swing;
-      bot.legs[1].rotation.x = -swing;
-      bot.torso.position.y = bot.torsoY + Math.abs(Math.cos(bot.phase)) * 0.035 * stride;
+      // Skinned locomotion: idle when standing, aim-run while closing or
+      // strafing, with the clip speed tied to how fast the bot is moving.
+      const moving = stride > 0.2;
+      playBotMode(bot, moving);
+      if (bot.run) bot.run.speedRatio = 0.75 + 0.25 * Math.min(1.6, speed / BOT_SPEED);
 
       // Face the target.
       const want = Math.atan2(toward.x, toward.z);

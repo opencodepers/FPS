@@ -447,6 +447,7 @@
     .then((result) => {
       if (blobUrl) URL.revokeObjectURL(blobUrl);
       setup(result.meshes);
+      if (window.paintMannequin) window.paintMannequin(result.meshes);
     })
     .catch((err) => {
       console.error(err);
