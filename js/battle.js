@@ -17,7 +17,9 @@
   const BOT_SPEED = 3.4;
   const RESPAWN = 4;
   const ROUND_POINTS = 10;      // shatters that take a single round
-  const DEATH_TIME = 0.8;       // fall-over before the body is hidden
+  const DEATH_TIME = 0.8;       // fall-over before the body lies still
+  const LIE_TIME = 1.6;         // time on the floor before the pixel burst
+  const KNOCK_TIME = 1.35;      // blast knockdown: off the feet, then back up
   const SPEED_FLOOR = 0.84;     // keeps the Bastion penalty from feeling broken
 
   const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
@@ -42,6 +44,7 @@
   function create(scene, camera, opts) {
     const player = opts.player;
     const arena = opts.arena;
+    const pickups = opts.pickups || null;
     const colliders = arena.colliders;
     const el = {
       core: document.getElementById("bh-core-name"),
@@ -55,6 +58,7 @@
       toast: document.getElementById("toast"),
       state: document.getElementById("bh-state"),
       root: document.getElementById("battle-hud"),
+      drag: document.getElementById("draghint"),
     };
 
     const bodyMat = [material(scene, "bhBodyA", TEAM_HEX[0], null), material(scene, "bhBodyB", TEAM_HEX[1], null)];
@@ -206,6 +210,12 @@
         shove: new BABYLON.Vector3(),
         fall: null,
         poof: 0,
+        stumble: 0,
+        kneel: 0,
+        kneelAmt: 0,
+        knock: 0,
+        vy: 0,
+        dragged: false,
       };
       for (const mesh of stub.getChildMeshes()) mesh.metadata = { bot };
       bots.push(bot);
@@ -281,6 +291,9 @@
     let clock = 0;
     let toastTimer = 0;
     let playerDown = 0;
+    // Body dragging: hold E near a downed body and it follows the player.
+    let dragHeld = false;
+    let dragBot = null;
 
     // Kill feed: last four eliminations, newest at the top, gone after 3.6 s.
     const feedEl = document.getElementById("killfeed");
@@ -316,6 +329,16 @@
       toastTimer = 1.5;
     }
 
+    function setDrag(on) {
+      dragHeld = !!on;
+      if (!dragHeld && dragBot) {
+        dragBot.dragged = false;
+        // Letting go finishes the burst quickly instead of restarting the wait.
+        if (dragBot.poof > 0.26) dragBot.poof = 0.26;
+        dragBot = null;
+      }
+    }
+
     function spawnPoint(team, index) {
       const list = spawns[team];
       const p = list[index % list.length];
@@ -333,7 +356,12 @@
       bot.hitGlow = 0;
       bot.fall = null;
       bot.poof = 0;
-      bot.poof = 0;
+      bot.stumble = 0;
+      bot.kneel = 0;
+      bot.kneelAmt = 0;
+      bot.knock = 0;
+      bot.vy = 0;
+      bot.dragged = false;
       if (bot.shove) bot.shove.setAll(0);
       bot.pos.copyFrom(spawnPoint(bot.team, index));
       setBotActive(bot, !bot.benched);
@@ -358,8 +386,12 @@
       playerFighter = S.fighter(playerCoreKey);
       downTimer = 0;
       playerDown = 0;
+      if (dragBot) dragBot.dragged = false;
+      dragBot = null;
+      dragHeld = false;
       if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed));
       if (player.reset) player.reset();
+      if (pickups) pickups.reset();
       bots.forEach((bot, i) => resetBot(bot, i));
       showToast(round > 1 ? "ROUND " + round + " — FIGHT" : playerFighter.core.name + " CORE ONLINE");
       paintHud();
@@ -405,6 +437,14 @@
         spin: 1.3 + Math.random(),
       };
       if (window.__audio) window.__audio.shatter(new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1, bot.pos.z));
+      // Dead fighters drop the rifle as a pickup you can take off the floor.
+      if (pickups) {
+        pickups.spawnGun(
+          new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1, bot.pos.z),
+          TEAM_HEX[bot.team],
+          6 + Math.round(Math.random() * 10)
+        );
+      }
       if (window.__fx && bot.pos) {
         window.__fx.shardBurst(
           new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1.1, bot.pos.z),
@@ -429,12 +469,28 @@
         const right = -dx * Math.cos(y) + dz * Math.sin(y);
         window.__juice.hurt(Math.atan2(right, fwd), amount);
       }
+      // Balance loss: the direction of the hit decides which way the body rolls.
+      if (fromPos && amount > 0 && player.stagger) {
+        const dx = fromPos.x - player.state.pos.x;
+        const dz = fromPos.z - player.state.pos.z;
+        const len = Math.hypot(dx, dz) || 1;
+        player.stagger(dx / len, dz / len, Math.min(1, amount / 45));
+      }
       if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
       if (out.killed) {
         playerDown = 1.6;
+        // The body collapses first; the redeploy happens when the timer ends.
+        if (player.collapse) player.collapse();
+        if (pickups) {
+          const w = window.__weapon && window.__weapon.state ? window.__weapon.state() : null;
+          pickups.spawnGun(
+            new BABYLON.Vector3(player.state.pos.x, player.state.pos.y + 1, player.state.pos.z),
+            TEAM_HEX[TEAM_A],
+            w && w.ammo > 0 ? w.ammo : 8
+          );
+        }
         playerFighter = S.fighter(playerCoreKey);
-        if (player.reset) player.reset();
-        showToast("YOU WERE SHATTERED — REDEPLOYED");
+        showToast("YOU WERE SHATTERED — REDEPLOYING");
       }
       paintHud();
       return out;
@@ -456,6 +512,9 @@
       bot.flinch = out.leaked > 0 ? 0.3 : 0.22;
       bot.hitGlow = out.leaked > 0 ? 0.2 : 0.16;
       bot.fireTimer = Math.max(bot.fireTimer, 0.12);
+      // Stumble on every hit, knee collapse on the heavy ones.
+      bot.stumble = Math.min(1.2, (bot.stumble || 0) + 0.4 + (out.leaked > 0 ? 0.35 : 0.15));
+      if (!out.killed && (out.leaked >= 18 || out.broke)) bot.kneel = Math.max(bot.kneel || 0, 0.9);
       paintHud();
       return out;
     }
@@ -480,6 +539,8 @@
       bot.flinch = 0.42;
       bot.hitGlow = 0.24;
       bot.fireTimer = Math.max(bot.fireTimer, 0.22);
+      bot.stumble = 1.2;
+      bot.kneel = Math.max(bot.kneel || 0, 1.1);
       showToast("SHARD " + dmg + " — SHIELD IGNORED");
       paintHud();
       return out;
@@ -544,9 +605,17 @@
       if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
       if (out.killed) {
         playerDown = 1.6;
+        if (player.collapse) player.collapse();
+        if (pickups) {
+          const w = window.__weapon && window.__weapon.state ? window.__weapon.state() : null;
+          pickups.spawnGun(
+            new BABYLON.Vector3(player.state.pos.x, player.state.pos.y + 1, player.state.pos.z),
+            TEAM_HEX[TEAM_A],
+            w && w.ammo > 0 ? w.ammo : 8
+          );
+        }
         playerFighter = S.fighter(playerCoreKey);
-        if (player.reset) player.reset();
-        showToast("YOU WERE SHATTERED — REDEPLOYED");
+        showToast("YOU WERE SHATTERED — REDEPLOYING");
       }
       paintHud();
       return out;
@@ -599,41 +668,52 @@
           const k = 1 - bot.dying / DEATH_TIME;
           const ease = 1 - (1 - k) * (1 - k);
           const f = bot.fall || (bot.fall = { vx: 0, vz: 0, vy: 1.4, spin: 1.4 });
-          // Momentum carries the body, gravity drops it, one bounce, then it
-          // settles: cheap physics, no engine, reads as a body not an animation.
-          bot.pos.x += f.vx * dt;
-          bot.pos.z += f.vz * dt;
-          f.vy -= 16 * dt;
-          bot.pos.y += f.vy * dt;
-          if (bot.pos.y <= 0) {
-            bot.pos.y = 0;
-            if (f.vy < -1.4) {
-              f.vy = -f.vy * 0.34;
-              f.vx *= 0.6;
-              f.vz *= 0.6;
-              f.spin *= 0.7;
-            } else f.vy = 0;
+          if (!bot.dragged) {
+            // Momentum carries the body, gravity drops it, one bounce, then it
+            // settles: cheap physics, no engine, reads as a body not an animation.
+            bot.pos.x += f.vx * dt;
+            bot.pos.z += f.vz * dt;
+            f.vy -= 16 * dt;
+            bot.pos.y += f.vy * dt;
+            if (bot.pos.y <= 0) {
+              bot.pos.y = 0;
+              if (f.vy < -1.4) {
+                f.vy = -f.vy * 0.34;
+                f.vx *= 0.6;
+                f.vz *= 0.6;
+                f.spin *= 0.7;
+              } else f.vy = 0;
+            }
+            // Walls and crates stop the slide and kick the body back: the
+            // reaction is the bounce, not a clamp against a box.
+            const keepY = bot.pos.y;
+            const bx = bot.pos.x, bz = bot.pos.z;
+            resolveCollision(bot.pos);
+            if (Math.abs(bot.pos.x - bx) > 1e-3) { f.vx = -f.vx * 0.45; f.spin += 0.9; }
+            if (Math.abs(bot.pos.z - bz) > 1e-3) { f.vz = -f.vz * 0.45; f.spin += 0.9; }
+            bot.pos.y = keepY;
+            bot.pos.x = Math.max(-21.4, Math.min(21.4, bot.pos.x));
+            bot.pos.z = Math.max(-21.4, Math.min(21.4, bot.pos.z));
           }
-          // Walls stop the slide; the bounce height is kept.
-          const keepY = bot.pos.y;
-          resolveCollision(bot.pos);
-          bot.pos.y = keepY;
-          bot.pos.x = Math.max(-21.4, Math.min(21.4, bot.pos.x));
-          bot.pos.z = Math.max(-21.4, Math.min(21.4, bot.pos.z));
           const spin = f.spin * ease;
           bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
             bot.yaw + spin * 0.35, -1.3 * ease, 0.22 * ease + spin * 0.25
           );
-          // The body lands, lies for a beat, then bursts into pixels.
-          if (bot.dying <= 0 && !bot.poof) bot.poof = 0.26;
+          // The body lies on the floor, then bursts into pixels unless it is
+          // being dragged (dragging holds the poof at the last moment).
+          if (bot.dying <= 0 && !bot.poof) bot.poof = LIE_TIME;
         }
         if (bot.poof > 0) {
-          bot.poof -= dt;
-          if (bot.poof <= 0) {
-            const at = new BABYLON.Vector3(bot.pos.x, bot.pos.y + 0.05, bot.pos.z);
-            if (window.__fx && window.__fx.dissolve) window.__fx.dissolve(at, TEAM_HEX[bot.team]);
-            if (window.__audio && window.__audio.dissolve) window.__audio.dissolve(at);
-            setBotActive(bot, false);
+          if (bot.dragged) {
+            bot.poof = Math.max(bot.poof, 0.26);
+          } else {
+            bot.poof -= dt;
+            if (bot.poof <= 0) {
+              const at = new BABYLON.Vector3(bot.pos.x, bot.pos.y + 0.05, bot.pos.z);
+              if (window.__fx && window.__fx.dissolve) window.__fx.dissolve(at, TEAM_HEX[bot.team]);
+              if (window.__audio && window.__audio.dissolve) window.__audio.dissolve(at);
+              setBotActive(bot, false);
+            }
           }
         }
         bot.respawn -= dt;
@@ -647,6 +727,27 @@
       // Decay the hit reaction before the pose is written below.
       bot.flinch = Math.max(0, (bot.flinch || 0) - dt);
       bot.hitGlow = Math.max(0, (bot.hitGlow || 0) - dt);
+      bot.stumble = Math.max(0, (bot.stumble || 0) - dt * 1.4);
+      bot.kneel = Math.max(0, (bot.kneel || 0) - dt);
+
+      // Knockdown: a blast throws the body off its feet. It keeps its momentum
+      // in the air, lands, then gets back up on its own.
+      if (bot.knock > 0) {
+        bot.knock -= dt;
+        bot.vy -= 18 * dt;
+        bot.pos.y = Math.max(0, bot.pos.y + bot.vy * dt);
+        if (bot.pos.y <= 0.001) { bot.pos.y = 0; bot.vy = 0; }
+        bot.pos.addInPlace(bot.shove.scale(dt));
+        bot.shove.scaleInPlace(Math.exp(-4 * dt));
+        const keepY = bot.pos.y;
+        if (keepY <= 0.001) resolveCollision(bot.pos);
+        bot.pos.y = keepY;
+        const k = Math.min(1, (1 - Math.max(bot.knock, 0) / KNOCK_TIME) * 1.6);
+        bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
+          bot.yaw, -1.3 * k, 0.35 * k
+        );
+        return;
+      }
 
       S.tick(bot.fighter, dt);
 
@@ -667,7 +768,9 @@
       toward.scaleInPlace(1 / dist);
 
       // Hold a mid-range band: close the gap, back off when crowded, strafe.
-      const speed = BOT_SPEED * bot.fighter.core.speed;
+      const speed = BOT_SPEED * bot.fighter.core.speed
+        * (1 - 0.6 * Math.min(1, bot.stumble))
+        * (bot.kneel > 0 ? 0.2 : 1);
       const move = new BABYLON.Vector3();
       if (dist > 15) move.copyFrom(toward);
       else if (dist < 6) move.copyFrom(toward).scaleInPlace(-1);
@@ -697,8 +800,16 @@
       while (diff > Math.PI) diff -= Math.PI * 2;
       while (diff < -Math.PI) diff += Math.PI * 2;
       bot.yaw += diff * (1 - Math.exp(-10 * dt));
-      // A hit rocks the chest back for a moment on top of the facing yaw.
-      bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(bot.yaw, -0.18 * (bot.flinch / 0.22), 0);
+      // A hit rocks the chest back for a moment on top of the facing yaw; a
+      // stumble rolls the body sideways and a knee drop hunches it forward.
+      bot.kneelAmt += ((bot.kneel > 0 ? 1 : 0) - bot.kneelAmt) * (1 - Math.exp(-12 * dt));
+      const wobble = Math.sin(bot.stumble * 9 + bot.id) * 0.14 * Math.min(1, bot.stumble);
+      bot.pos.y = -0.35 * bot.kneelAmt;
+      bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
+        bot.yaw + wobble * 0.3,
+        -0.18 * (bot.flinch / 0.22) + 0.32 * bot.kneelAmt,
+        wobble
+      );
 
       // Shield bubble reads as an outline: bright while up, faint when broken.
       const pct = bot.fighter.shield / bot.fighter.maxShield;
@@ -733,6 +844,8 @@
         if (best.player) hurtPlayer(dmg, bot.fighter, bot.pos);
         else if (dmg) {
           const out = S.damage(best.bot.fighter, dmg, { bypass: true });
+          best.bot.stumble = 1.2;
+          best.bot.kneel = Math.max(best.bot.kneel || 0, 1.1);
           if (out.killed) creditKill(best.bot, bot.team, "BOT " + bot.label);
         }
       } else {
@@ -743,9 +856,38 @@
           const out = S.damage(best.bot.fighter, BOT_DAMAGE, { direct: true });
           if (out.absorbed > 0) S.leech(bot.fighter, out.absorbed);
           if (out.earned > 0) bot.fighter.shards += out.earned;
+          // Reactions are the same whoever lands the hit.
+          best.bot.stumble = Math.min(1.2, (best.bot.stumble || 0) + 0.4);
+          best.bot.flinch = Math.max(best.bot.flinch || 0, out.leaked > 0 ? 0.3 : 0.22);
+          if (!out.killed && (out.leaked >= 18 || out.broke)) best.bot.kneel = Math.max(best.bot.kneel || 0, 0.9);
           if (out.killed) creditKill(best.bot, bot.team, "BOT " + bot.label);
         }
       }
+    }
+
+    // ---- interactions -------------------------------------------------------
+    // E is context sensitive: a body in reach is dragged, anything else on the
+    // floor is a medkit, ammo crate or rifle you pick up.
+    function interact() {
+      if (dragHeld) return;
+      const pos = player.state.pos;
+      for (const bot of bots) {
+        if (bot.alive || bot.benched || !bot.root.isEnabled()) continue;
+        if (Math.hypot(bot.pos.x - pos.x, bot.pos.z - pos.z) > 2.6) continue;
+        setDrag(true);
+        return true;
+      }
+      return pickups ? pickups.take() : false;
+    }
+
+    function healPlayer(amount) {
+      const f = playerFighter;
+      const heal = Math.max(0, Math.min(amount || 0, f.maxHp - f.hp));
+      if (heal <= 0) return false;
+      f.hp += heal;
+      if (window.__juice) window.__juice.damage(player.state.pos, heal, { kind: "shield", prefix: "+" });
+      paintHud();
+      return true;
     }
 
     // ---- blast ------------------------------------------------------------
@@ -765,13 +907,21 @@
         const len = Math.max(0.1, Math.hypot(dx, dz));
         if (bot.alive) {
           bot.shove.addInPlace(new BABYLON.Vector3((dx / len) * force * k, 0, (dz / len) * force * k));
+          // Off the feet: a vertical launch, then it gets back up.
+          bot.knock = Math.max(bot.knock || 0, 0.9 + k * 0.45);
+          bot.vy = 2.6 + 4.2 * k;
+          bot.stumble = 1.2;
+          bot.kneel = 0;
         }
         if (!bot.alive || bot.team === TEAM_A) continue;
         const out = S.damage(bot.fighter, Math.round((damage || 70) * (0.35 + 0.65 * k)), { direct: true });
         if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
         bot.flinch = Math.max(bot.flinch || 0, 0.5);
         bot.hitGlow = Math.max(bot.hitGlow || 0, 0.24);
-        if (out.killed) creditKill(bot, TEAM_A, "YOU", new BABYLON.Vector3(dx / len, 0, dz / len));
+        if (out.killed) {
+          creditKill(bot, TEAM_A, "YOU", new BABYLON.Vector3(dx / len, 0, dz / len));
+          if (bot.fall) bot.fall.vy = 2.6 + 4.5 * k;
+        }
       }
       const p = player.state.pos;
       const self = Math.hypot(p.x - pos.x, p.y + 1.1 - pos.y, p.z - pos.z);
@@ -844,7 +994,15 @@
         toastTimer -= dt;
         if (toastTimer <= 0 && el.toast) el.toast.classList.remove("on");
       }
-      if (playerDown > 0) playerDown -= dt;
+      if (playerDown > 0) {
+        playerDown -= dt;
+        // The collapse has played out: redeploy at the spawn point, weapon full.
+        if (playerDown <= 0) {
+          playerDown = 0;
+          if (player.reset) player.reset();
+          if (window.__weapon && window.__weapon.reset) window.__weapon.reset();
+        }
+      }
 
       clock += dt;
       S.tick(playerFighter, dt);
@@ -858,6 +1016,42 @@
       }
 
       for (const bot of bots) botThink(bot, dt);
+
+      // Drag a downed body: it follows a point in front of the player and its
+      // pixel burst is held back until you let go.
+      if (dragHeld) {
+        if (dragBot && (dragBot.alive || !dragBot.root.isEnabled())) dragBot = null;
+        if (!dragBot) {
+          let best = null, bestD = 2.6;
+          for (const bot of bots) {
+            if (bot.alive || bot.benched || !bot.root.isEnabled()) continue;
+            const d = Math.hypot(bot.pos.x - pos.x, bot.pos.z - pos.z);
+            if (d < bestD) { bestD = d; best = bot; }
+          }
+          if (best) { dragBot = best; dragBot.dragged = true; }
+        }
+        if (dragBot) {
+          const f = player.state.facing;
+          const tx = pos.x + Math.sin(f) * 0.9;
+          const tz = pos.z + Math.cos(f) * 0.9;
+          const ease = 1 - Math.exp(-9 * dt);
+          dragBot.pos.x += (tx - dragBot.pos.x) * ease;
+          dragBot.pos.z += (tz - dragBot.pos.z) * ease;
+          dragBot.pos.y = Math.max(0, dragBot.pos.y);
+          dragBot.poof = Math.max(dragBot.poof || 0, 0.26);
+        }
+      }
+      if (el.drag) {
+        let near = false;
+        if (!dragHeld) {
+          for (const bot of bots) {
+            if (bot.alive || bot.benched || !bot.root.isEnabled()) continue;
+            if (Math.hypot(bot.pos.x - pos.x, bot.pos.z - pos.z) < 2.6) { near = true; break; }
+          }
+        }
+        el.drag.textContent = dragHeld ? "RELEASE E — DROP BODY" : "HOLD E — DRAG BODY";
+        el.drag.classList.toggle("on", dragHeld || near);
+      }
       paintHud();
     }
 
@@ -877,7 +1071,8 @@
 
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
-      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, killDir,
+      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, killDir, setDrag,
+      interact, healPlayer,
       setRounds: (n) => {
         const v = Math.round(Number(n));
         if (!Number.isFinite(v) || v <= 0) return;

@@ -30,6 +30,7 @@
   const FOOT_SIDE = 0.13;     // half the stance width for edge balance
   const FOOT_LONG = 0.15;     // heel-to-toe reach of the balance footprint
   const STRADDLE = 0.45;      // deepest drop the other leg can reach from an edge
+  const DOWN_TIME = 1.35;     // collapse before the mode redeploys the player
   const EPS = 1e-4;
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -57,6 +58,9 @@
       turnLean: 0,    // radians of lateral lean into turns (mouse look)
       facing: 0,      // world yaw the character faces (camera forward)
       stepOffset: 0,
+      stumble: 0,     // balance loss, 0..1.2: slows the legs, rolls the body
+      kneel: 0,       // seconds left on a knee collapse
+      down: 0,        // seconds left on a full collapse (death)
     };
 
     let camYaw = 0;
@@ -77,6 +81,11 @@
     let slopeD = 0;
     let camShake = 0;
     let speedScale = 1;   // shield-core move modifier (Bastion is heavy)
+    // Reaction state, shared by any hit source (rifle, shard, blast).
+    let stumbleRoll = 0;
+    let stumblePitch = 0;
+    let kneelAmt = 0;
+    let downSpin = 0;
     const camTarget = pos.add(new BABYLON.Vector3(0, 1.45, 0));
     const camPos = new BABYLON.Vector3(0, 2.4, spawn.z + 4.3);
 
@@ -308,6 +317,10 @@
       state.justLanded = false;
 
       const startX = pos.x, startY = pos.y, startZ = pos.z;
+      // Balance loss and collapse override input: a stumble slows the legs, a
+      // knee drop pins them, a collapse takes control away entirely.
+      const ctrl = state.down > 0 ? 0
+        : clamp(1 - state.stumble * 0.7 - (state.kneel > 0 ? 0.85 : 0), 0, 1);
       const forward = cmd.forward || 0;
       const right = cmd.right || 0;
       const wish = new BABYLON.Vector3();
@@ -322,7 +335,7 @@
       // Uphill costs speed, downhill is a little quicker. Climb comes from
       // real motion over a short distance, so no stair metadata is needed.
       const terrain = 1 - SLOPE_SLOW * clamp(state.climb, 0, 1) - DOWNHILL_SLOW * clamp(-state.climb, 0, 1);
-      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale;
+      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * ctrl;
       const wanted = wish.scale(targetSpeed);
       const accel = state.grounded ? (wish.lengthSquared() > 0 ? 30 : 26) : 7;
       vel.x = approach(vel.x, wanted.x, accel * dt);
@@ -336,7 +349,7 @@
       else state.jumpBufferTimer = Math.max(0, state.jumpBufferTimer - dt);
 
       const canJump = state.grounded || state.coyoteTimer > 0;
-      if (state.jumpBufferTimer > 0 && canJump) {
+      if (state.jumpBufferTimer > 0 && canJump && ctrl > 0.35) {
         vel.y = JUMP_SPEED;
         state.grounded = false;
         state.coyoteTimer = 0;
@@ -439,13 +452,38 @@
         visualY = pos.y;
       }
       state.stepOffset = visualY - pos.y;
-      if (root) {
+
+      // Reaction timers decay after the camera has used the frame's input.
+      state.stumble = Math.max(0, state.stumble - dt * 1.5);
+      state.kneel = Math.max(0, state.kneel - dt);
+      stumbleRoll *= Math.exp(-3.4 * dt);
+      stumblePitch *= Math.exp(-3.8 * dt);
+      kneelAmt += ((state.kneel > 0 ? 1 : 0) - kneelAmt) * (1 - Math.exp(-14 * dt));
+
+      if (root && state.down > 0) {
+        // Collapse: any death (midair or standing) tumbles the body to the
+        // floor and leaves it there until the mode redeploys the player.
+        state.down = Math.max(0, state.down - dt);
+        const k = 1 - state.down / DOWN_TIME;
+        const ease = 1 - (1 - k) * (1 - k);
         root.position.x = pos.x;
         root.position.z = pos.z;
-        root.position.y = visualY;
+        root.position.y = visualY - 0.3 * ease;
+        root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
+          facingYaw + downSpin * ease, -1.35 * ease, 0.3 * ease
+        );
+      } else if (root) {
+        root.position.x = pos.x;
+        root.position.z = pos.z;
+        // A knee drop lowers the hips; a stumble only rolls the body.
+        root.position.y = visualY - 0.4 * kneelAmt;
         // yaw + forward lean in one explicit quaternion: pitch is about the
         // local X, so the body tips toward the direction it is facing
-        root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(facingYaw, state.lean, state.turnLean);
+        root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
+          facingYaw,
+          state.lean + 0.32 * kneelAmt + stumblePitch,
+          state.turnLean + stumbleRoll
+        );
       }
 
       // ------------------------------------------------------------ camera
@@ -524,6 +562,12 @@
       state.lean = 0;
       state.turnLean = 0;
       state.landSpeed = 0;
+      state.stumble = 0;
+      state.kneel = 0;
+      state.down = 0;
+      stumbleRoll = 0;
+      stumblePitch = 0;
+      kneelAmt = 0;
       state.grounded = false;
       state.airTime = 0;
       if (root) {
@@ -536,8 +580,34 @@
       speedScale = Math.max(0.2, Math.min(2, Number(v) || 1));
     }
 
+    // A hit costs balance: heavier hits knock a knee out from under the body.
+    // dirX/dirZ is the world direction the damage came from.
+    function stagger(dirX, dirZ, power) {
+      if (state.down > 0) return;
+      const p = clamp(Number(power) || 0, 0, 1);
+      state.stumble = Math.min(1.2, state.stumble + 0.35 + p * 0.5);
+      const f = facingYaw;
+      const side = dirX * Math.cos(f) - dirZ * Math.sin(f);
+      stumbleRoll += clamp(side, -1, 1) * (0.1 + p * 0.16);
+      stumblePitch += 0.08 + p * 0.1;
+      if (p > 0.55) state.kneel = Math.max(state.kneel, 0.55 + p * 0.4);
+      camShake = Math.max(camShake, 0.12 + p * 0.18);
+    }
+
+    function collapse() {
+      if (state.down > 0) return;
+      state.stumble = 0;
+      state.kneel = 0;
+      state.down = DOWN_TIME;
+      downSpin = (Math.random() - 0.5) * 0.9;
+      if (state.grounded) {
+        vel.y = 2.4;
+        state.grounded = false;
+      }
+    }
+
     return {
-      state, update, reset, input, setAim, setCamera, nextCamera, swapShoulder, setSpeedScale,
+      state, update, reset, input, setAim, setCamera, nextCamera, swapShoulder, setSpeedScale, stagger, collapse,
       get camMode() { return camMode; },
       get aim() { return aim; },
       get camYaw() { return camYaw; }, set camYaw(v) { camYaw = v; },

@@ -349,6 +349,46 @@
       paintAmmo();
     }
 
+    // ---- pickups ----------------------------------------------------------
+    // Taking a dropped rifle leaves the one in hand on the floor and loads the
+    // taken one, so a swap is never free.
+    function pickGun(newAmmo) {
+      if (window.__pickups) {
+        const f = player.state.facing;
+        window.__pickups.spawnGun(
+          new BABYLON.Vector3(
+            player.state.pos.x + Math.sin(f) * 0.45,
+            player.state.pos.y + 0.9,
+            player.state.pos.z + Math.cos(f) * 0.45
+          ),
+          null,
+          ammo
+        );
+      }
+      slot = 0;
+      ammoLeft[0] = Math.max(1, Math.min(SLOT_DEFS[0].ammo, Math.round(newAmmo) || 10));
+      ammo = ammoLeft[0];
+      reloadTimer = 0;
+      cooldown = 0.25;
+      setRifleVisible(true);
+      if (reloadEl) reloadEl.classList.remove("on");
+      if (audio) audio.switchTo();
+      paintAmmo();
+      showToast("RIFLE TAKEN — " + ammo + " ROUNDS");
+    }
+
+    // An ammo crate tops the current magazine back up.
+    function refill() {
+      const mag = SLOT_DEFS[slot].ammo;
+      if (ammo >= mag) return false;
+      ammo = mag;
+      ammoLeft[slot] = ammo;
+      reloadTimer = 0;
+      paintAmmo();
+      showToast(SLOT_DEFS[slot].label + " REFILLED");
+      return true;
+    }
+
     // ---- melee ------------------------------------------------------------
     function swingKnife() {
       cooldown = SLOT_DEFS[2].rate;
@@ -757,7 +797,7 @@
     const activeSparks = () => (!fx || !fx.sparks ? -1
       : fx.sparks.getActiveCount ? fx.sparks.getActiveCount() : (fx.sparks.particles || []).length);
     return {
-      update, fire, reset,
+      update, fire, reset, pickGun, refill,
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };

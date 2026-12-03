@@ -131,6 +131,7 @@
     }
     if (e.code === "KeyU" && window.__player && window.__player.nextCamera) window.__player.nextCamera();
     if (e.code === "KeyV" && window.__player && window.__player.swapShoulder) window.__player.swapShoulder();
+    if (e.code === "KeyE" && window.__battle) window.__battle.interact();
     if (e.code === "KeyM" && !e.repeat && audio) {
       const off = audio.toggleMute();
       const toast = document.getElementById("toast");
@@ -143,8 +144,11 @@
       }
     }
   });
-  addEventListener("keyup", (e) => keys.delete(e.code));
-  addEventListener("blur", () => keys.clear());
+  addEventListener("keyup", (e) => {
+    keys.delete(e.code);
+    if (e.code === "KeyE" && window.__battle) window.__battle.setDrag(false);
+  });
+  addEventListener("blur", () => { keys.clear(); if (window.__battle) window.__battle.setDrag(false); });
 
   let player = null;
   let animator = null;
@@ -153,6 +157,7 @@
   let battle = null;
   let net = null;
   let grab = null;
+  let pickups = null;
   let showcase = null;
   let gunMount = null;
   let gunLoaded = false;
@@ -426,9 +431,14 @@
       getState: () => player.state,
     });
 
+    // Pickups own the dropped rifles, medkits and ammo crates.
+    pickups = window.createPickups ? window.createPickups(scene, { player, fx }) : null;
+    window.__pickups = pickups;
+
     // The shield/Shard skirmish: two squads, every fighter on a shield core.
-    battle = window.createBattle(scene, camera, { player, arena });
+    battle = window.createBattle(scene, camera, { player, arena, pickups });
     window.__battle = battle;
+    if (pickups) pickups.setBattle(battle);
 
     // Multiplayer is opt-in (?mp=room). Without the query string this returns a
     // stub, so the offline build and file:// behave exactly as before.
@@ -560,8 +570,10 @@
         jump: playing && jumpQueued,
       };
       if (playing) jumpQueued = false;
-      const rifleUp = playing && (aiming || forceAim || forceHold || keys.has("KeyF"));
-      if (player.setAim) player.setAim(playing && (aiming || forceAim));
+      // A collapsed player cannot raise or fire anything until redeploy.
+      const down = player.state.down > 0;
+      const rifleUp = playing && !down && (aiming || forceAim || forceHold || keys.has("KeyF"));
+      if (player.setAim) player.setAim(playing && !down && (aiming || forceAim));
       player.update(dt, cmd);
       // Idle breathing: a few millimetres of drift so a standing shot is never
       // dead still. The lobby hero camera overwrites it, so the menu is safe.
@@ -571,6 +583,7 @@
         camera.position.x += Math.sin(breathe * 0.9) * 0.003;
       }
       if (battle) battle.update(dt);
+      if (pickups) pickups.update(dt);
       if (net) net.update(dt);
       if (grab) grab.update(dt);
       // Footfall and landing dust. Touchdown comes from the controller, stride
