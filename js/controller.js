@@ -31,6 +31,12 @@
   const FOOT_LONG = 0.15;     // heel-to-toe reach of the balance footprint
   const STRADDLE = 0.45;      // deepest drop the other leg can reach from an edge
   const DOWN_TIME = 1.35;     // collapse before the mode redeploys the player
+  // Movement juice: a slide that keeps momentum, a ledge pull-up, and the
+  // camera work (stride bob, landing dip) that makes speed readable.
+  const SLIDE_TIME = 0.9;     // seconds before a slide is spent
+  const SLIDE_BOOST = 1.14;   // kick on entering the slide
+  const SLIDE_DECEL = 8.5;    // friction while sliding
+  const MANTLE_TIME = 0.28;   // pose/camera tell after a pull-up
   const EPS = 1e-4;
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -61,9 +67,21 @@
       stumble: 0,     // balance loss, 0..1.2: slows the legs, rolls the body
       kneel: 0,       // seconds left on a knee collapse
       down: 0,        // seconds left on a full collapse (death)
+      slide: 0,       // seconds left on a power slide
+      slideAmt: 0,    // eased 0..1 pose and camera amount for the slide
+      mantle: 0,      // ledge pull-up tell, seconds
+      mantleLock: 0,  // cooldown so one ledge cannot be grabbed twice
+      drive: 0,       // sprint intent: leads the speed with lean and FOV
+      bob: 0,         // stride phase for the camera bob
+      landDip: 0,     // camera dip after a landing, decays
     };
 
     let camYaw = 0;
+    // Settings hooks: mouse look speed and vertical inversion.
+    let sensitivity = 1;
+    let adsSensitivity = 0.85;
+    let padSensitivity = 1;
+    let invertY = false;
     let camPitch = 0.24;
     let camDist = CAM_DIST;
     let aim = 0;        // 0 hip camera, 1 fully aiming
@@ -159,6 +177,27 @@
       return best;
     }
 
+    // A ledge the body can pull itself onto: the point just ahead sits over a
+    // top face between knee and chest height, with room to stand on it.
+    function ledgeAhead(dirx, dirz) {
+      const len = Math.hypot(dirx, dirz) || 1;
+      const dx = dirx / len;
+      const dz = dirz / len;
+      for (const dist of [0.5, 0.78]) {
+        const x = pos.x + dx * dist;
+        const z = pos.z + dz * dist;
+        for (const c of colliders) {
+          if (!centreOver(c, x, z)) continue;
+          const rise = c.max.y - pos.y;
+          if (rise < 0.45 || rise > 1.55) continue;
+          if (pos.y + HEIGHT <= c.min.y + 0.05) continue;   // nothing solid in front
+          if (!clearOverhead(x, c.max.y + 0.02, z)) continue;
+          return { x, z, top: c.max.y };
+        }
+      }
+      return null;
+    }
+
     // A low ceiling above the feet would stop a step-up into it.
     function clearOverhead(x, y, z) {
       for (const c of colliders) {
@@ -214,6 +253,7 @@
           state.justLanded = true;
           state.landSpeed = clamp(fall / 8, 0, 1.6);
           camShake = 0.18 + 0.32 * state.landSpeed;
+          state.landDip = 0.06 + 0.1 * state.landSpeed;
         }
         state.grounded = true;
       }
@@ -302,8 +342,9 @@
       });
       document.addEventListener("mousemove", (e) => {
         if (document.pointerLockElement !== canvas) return;
-        camYaw += e.movementX * 0.0021;
-        camPitch = clamp(camPitch + e.movementY * 0.0017, -0.22, 1.02);
+        const zoom = aim ? adsSensitivity : 1;
+        camYaw += e.movementX * 0.0021 * sensitivity * zoom;
+        camPitch = clamp(camPitch + e.movementY * 0.0017 * sensitivity * zoom * (invertY ? -1 : 1), -0.22, 1.02);
       });
       document.addEventListener("pointerlockchange", () => {
         const hint = document.getElementById("hint");
@@ -332,14 +373,52 @@
         if (wish.lengthSquared() > 0) wish.normalize();
       }
 
+      // Sprint intent leads the speed: the lean and the FOV build while the
+      // body is still accelerating, so a sprint starts with a push rather than
+      // a ramp. It decays slower than it rises, so the follow-through reads.
+      const driveTarget = cmd.sprint && wish.lengthSquared() > 0.01 && state.grounded ? 1 : 0;
+      state.drive += (driveTarget - state.drive) * (1 - Math.exp(-(driveTarget ? 10 : 5) * dt));
+
       // Uphill costs speed, downhill is a little quicker. Climb comes from
       // real motion over a short distance, so no stair metadata is needed.
       const terrain = 1 - SLOPE_SLOW * clamp(state.climb, 0, 1) - DOWNHILL_SLOW * clamp(-state.climb, 0, 1);
       const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * ctrl;
       const wanted = wish.scale(targetSpeed);
-      const accel = state.grounded ? (wish.lengthSquared() > 0 ? 30 : 26) : 7;
-      vel.x = approach(vel.x, wanted.x, accel * dt);
-      vel.z = approach(vel.z, wanted.z, accel * dt);
+
+      // Power slide: dropping into it keeps the sprint's momentum and adds a
+      // kick; friction takes it from there. Jumping out carries the speed.
+      if (cmd.slide && state.grounded && state.speed > 4.6 && state.slide <= 0 && ctrl > 0.5) {
+        state.slide = SLIDE_TIME;
+        const sp = Math.hypot(vel.x, vel.z);
+        if (sp > 1e-3) {
+          const k = (sp * SLIDE_BOOST) / sp;
+          vel.x *= k;
+          vel.z *= k;
+        }
+        camShake = Math.max(camShake, 0.1);
+      }
+      if (state.slide > 0) {
+        state.slide = Math.max(0, state.slide - dt);
+        const sp = Math.hypot(vel.x, vel.z);
+        const next = Math.max(0, sp - SLIDE_DECEL * dt);
+        if (sp > 1e-4) {
+          const k = next / sp;
+          vel.x *= k;
+          vel.z *= k;
+        }
+        // Gentle steering: a slide can be aimed, but not turned on the spot.
+        if (wish.lengthSquared() > 0.01 && next > 0.6) {
+          const k = 1 - Math.exp(-2.6 * dt);
+          vel.x += (wish.x * next - vel.x) * k * 0.5;
+          vel.z += (wish.z * next - vel.z) * k * 0.5;
+        }
+        if (next < 2.2) state.slide = 0;
+      } else {
+        const accel = state.grounded ? (wish.lengthSquared() > 0 ? 30 : 26) : 7;
+        vel.x = approach(vel.x, wanted.x, accel * dt);
+        vel.z = approach(vel.z, wanted.z, accel * dt);
+      }
+      state.slideAmt += ((state.slide > 0 ? 1 : 0) - state.slideAmt) * (1 - Math.exp(-16 * dt));
 
       // Coyote time: keep a short window after leaving a ledge.
       if (state.grounded) state.coyoteTimer = 0.12;
@@ -350,6 +429,10 @@
 
       const canJump = state.grounded || state.coyoteTimer > 0;
       if (state.jumpBufferTimer > 0 && canJump && ctrl > 0.35) {
+        // A slide-jump keeps the slide's momentum: crouch, hop, keep flying.
+        if (state.slide > 0) state.slide = 0;
+        vel.x *= 1.02;
+        vel.z *= 1.02;
         vel.y = JUMP_SPEED;
         state.grounded = false;
         state.coyoteTimer = 0;
@@ -396,6 +479,23 @@
       }
       state.airTime = state.grounded ? 0 : state.airTime + dt;
 
+      // Mantle: a jump that meets a ledge within reach pulls the body up onto
+      // it. Airborne only, so walking into a wall still just stops.
+      state.mantleLock = Math.max(0, state.mantleLock - dt);
+      if (!state.grounded && state.airTime > 0.06 && state.mantle <= 0 && state.mantleLock <= 0 && wish.lengthSquared() > 0.01) {
+        const ledge = ledgeAhead(wish.x, wish.z);
+        if (ledge) {
+          pos.set(ledge.x, ledge.top, ledge.z);
+          vel.set(0, 0, 0);
+          state.grounded = true;
+          state.airTime = 0;
+          state.mantle = MANTLE_TIME;
+          state.mantleLock = 0.45;
+          camShake = Math.max(camShake, 0.09);
+        }
+      }
+      state.mantle = Math.max(0, state.mantle - dt);
+
       // slope from real motion: height gained over ground distance travelled
       if (state.grounded) {
         slopeY += pos.y - startY;
@@ -414,7 +514,7 @@
         climbTarget += (0 - climbTarget) * (1 - Math.exp(-4 * dt));
       }
       state.climb += (climbTarget - state.climb) * (1 - Math.exp(-10 * dt));
-      const leanTarget = clamp(state.climb, 0, 1) * LEAN_MAX;
+      const leanTarget = clamp(state.climb, 0, 1) * LEAN_MAX + 0.05 * state.drive;
       state.lean += (leanTarget - state.lean) * (1 - Math.exp(-9 * dt));
 
       // Procedural lean into turns: tilt the spine sideways based on camera
@@ -441,6 +541,8 @@
         : state.speed < 0.15 ? "idle"
         : state.climb > 0.25 ? "climb"
         : state.speed < 2.6 ? "walk" : state.speed < 5.4 ? "jog" : "sprint";
+      if (state.slide > 0) state.state = "slide";
+      else if (state.mantle > 0) state.state = "mantle";
 
       // ease the mesh height: steps become a short glide instead of a pop.
       // Airborne motion is not smoothed, so falls and landings stay precise.
@@ -476,19 +578,19 @@
         root.position.x = pos.x;
         root.position.z = pos.z;
         // A knee drop lowers the hips; a stumble only rolls the body.
-        root.position.y = visualY - 0.4 * kneelAmt;
+        root.position.y = visualY - 0.4 * kneelAmt - 0.34 * state.slideAmt;
         // yaw + forward lean in one explicit quaternion: pitch is about the
         // local X, so the body tips toward the direction it is facing
         root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
           facingYaw,
-          state.lean + 0.32 * kneelAmt + stumblePitch,
+          state.lean - 0.5 * state.slideAmt + 0.32 * kneelAmt + stumblePitch,
           state.turnLean + stumbleRoll
         );
       }
 
       // ------------------------------------------------------------ camera
       aim += ((aimHeld ? 1 : 0) - aim) * (1 - Math.exp(-12 * dt));
-      const distTarget = CAM_DIST + (AIM_DIST - CAM_DIST) * aim;
+      const distTarget = CAM_DIST + (AIM_DIST - CAM_DIST) * aim + 0.28 * state.slideAmt;
       // the camera mode yaw is eased, so U swings the view around instead of
       // cutting to the new angle
       viewOffset += (VIEW_YAW[camMode] - viewOffset) * (1 - Math.exp(-9 * dt));
@@ -496,10 +598,10 @@
       // aim slides the view over the chosen shoulder and raises it to the head
       shoulder += (shoulderTarget - shoulder) * (1 - Math.exp(-12 * dt));
       const side = new BABYLON.Vector3(-Math.cos(viewYaw), 0, Math.sin(viewYaw));
-      const target = new BABYLON.Vector3(pos.x, visualY + 1.42 + 0.16 * aim, pos.z)
+      const target = new BABYLON.Vector3(pos.x, visualY + 1.42 + 0.16 * aim - 0.34 * state.slideAmt, pos.z)
         .addInPlace(side.scale(AIM_SIDE * aim * shoulder));
       camTarget.addInPlace(target.subtract(camTarget).scale(1 - Math.exp(-22 * dt)));
-      const sprintFov = (cmd.sprint && state.speed > 2.6) ? 0.06 : 0;
+      const sprintFov = 0.035 * state.drive + 0.03 * Math.min(1, state.speed / SPRINT_SPEED) + 0.02 * state.slideAmt;
       camera.fov = 0.8 + (AIM_FOV - 0.8) * aim + sprintFov;
 
       const cosP = Math.cos(camPitch);
@@ -521,8 +623,25 @@
       camShake = Math.max(0, camShake - dt * 2.5);
       const shakeOff = camShake > 0 ? new BABYLON.Vector3((Math.random()-.5)*camShake, (Math.random()-.5)*camShake*.6, (Math.random()-.5)*camShake) : BABYLON.Vector3.Zero();
       camPos.addInPlace(want.subtract(camPos).scale(1 - Math.exp(-24 * dt)));
-      camera.position.copyFrom(camPos.add(shakeOff));
+      // Stride bob and landing dip live on the camera only, never on the body:
+      // the view breathes with the run and drops on touchdown, and aiming eases
+      // most of it away so a shot stays steady.
+      state.bob = (state.bob + dt * state.speed * 2.6) % (Math.PI * 2);
+      const bobAmt = (state.grounded ? Math.min(1, state.speed / SPRINT_SPEED) : 0) * (1 - 0.7 * aim);
+      const bobY = Math.sin(state.bob) * 0.03 * bobAmt;
+      const bobX = Math.sin(state.bob * 0.5) * 0.026 * bobAmt;
+      state.landDip = Math.max(0, state.landDip - dt * 3.2);
+      const dip = state.landDip * state.landDip * 3.5;
+      const view = camPos.add(shakeOff).addInPlace(side.scale(bobX));
+      view.y += bobY - dip - 0.13 * state.slideAmt;
+      camera.position.copyFrom(view);
       camera.setTarget(camTarget);
+      // Killcam / spectator: the match can borrow the camera while the player
+      // is down without fighting the spring arm.
+      if (window.__spCamOverride) {
+        camera.position.copyFrom(window.__spCamOverride.pos);
+        camera.setTarget(window.__spCamOverride.target);
+      }
     }
 
     function setAim(held) {
@@ -565,6 +684,12 @@
       state.stumble = 0;
       state.kneel = 0;
       state.down = 0;
+      state.slide = 0;
+      state.slideAmt = 0;
+      state.mantle = 0;
+      state.mantleLock = 0;
+      state.drive = 0;
+      state.landDip = 0;
       stumbleRoll = 0;
       stumblePitch = 0;
       kneelAmt = 0;
@@ -598,6 +723,7 @@
       if (state.down > 0) return;
       state.stumble = 0;
       state.kneel = 0;
+      state.slide = 0;
       state.down = DOWN_TIME;
       downSpin = (Math.random() - 0.5) * 0.9;
       if (state.grounded) {
@@ -608,6 +734,19 @@
 
     return {
       state, update, reset, input, setAim, setCamera, nextCamera, swapShoulder, setSpeedScale, stagger, collapse,
+      // Right-stick look: dx/dy are -1..1, scaled by dt so pad and mouse aim
+      // feel the same regardless of frame rate.
+      look: (dx, dy, dt) => {
+        const t = Math.max(0, Math.min(0.1, Number(dt) || 0));
+        const rate = padSensitivity * (aim ? adsSensitivity : 1);
+        if (dx) camYaw += dx * 2.6 * rate * t;
+        if (dy) camPitch = clamp(camPitch + dy * 1.8 * rate * (invertY ? -1 : 1) * t, -0.22, 1.02);
+      },
+      setSensitivity: (v) => { const n = Number(v); if (Number.isFinite(n)) sensitivity = Math.max(0.2, Math.min(3, n)); return sensitivity; },
+      setAdsSensitivity: (v) => { const n = Number(v); if (Number.isFinite(n)) adsSensitivity = Math.max(0.3, Math.min(2, n)); return adsSensitivity; },
+      setPadSensitivity: (v) => { const n = Number(v); if (Number.isFinite(n)) padSensitivity = Math.max(0.3, Math.min(2.5, n)); return padSensitivity; },
+      setInvertY: (on) => { invertY = !!on; return invertY; },
+      getSensitivity: () => sensitivity,
       get camMode() { return camMode; },
       get aim() { return aim; },
       get camYaw() { return camYaw; }, set camYaw(v) { camYaw = v; },

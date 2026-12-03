@@ -48,6 +48,12 @@
     let noiseBuf = null;
     let muted = false;
     let volume = 0.5;
+    // Channels: effect bus and a slow music bed, both under the master gain.
+    let sfxBus = null;
+    let musicBus = null;
+    let sfxVolume = 1;
+    let musicVolume = 0.3;
+    let music = null;
     const bank = {};       // group -> [AudioBuffer]
     const last = {};       // gate timestamps
     const tmpA = new BABYLON.Vector3();
@@ -66,6 +72,12 @@
       comp.release.value = 0.28;
       master.connect(comp);
       comp.connect(ctx.destination);
+      sfxBus = ctx.createGain();
+      sfxBus.gain.value = sfxVolume;
+      sfxBus.connect(master);
+      musicBus = ctx.createGain();
+      musicBus.gain.value = musicVolume;
+      musicBus.connect(master);
       noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.2), ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -75,6 +87,16 @@
     function unlock() {
       init();
       if (ctx && ctx.state === "suspended") ctx.resume().catch(() => {});
+      // The saved mix could not be applied before the context existed.
+      const s = window.__settings && window.__settings.get ? window.__settings.get() : null;
+      if (s) {
+        setVolume(s.volume);
+        setSfxVolume(s.sfx);
+        setMusicVolume(s.music);
+        setMuted(s.muted);
+      } else if (musicVolume > 0) {
+        startMusic();
+      }
     }
     // Browsers only allow audio after a gesture: the first click or key starts
     // the context, and every later call rides on it.
@@ -120,13 +142,14 @@
     function output(gain, pan) {
       const g = ctx.createGain();
       g.gain.value = gain;
+      const bus = sfxBus || master;
       if (ctx.createStereoPanner && pan) {
         const p = ctx.createStereoPanner();
         p.pan.value = pan;
         g.connect(p);
-        p.connect(master);
+        p.connect(bus);
       } else {
-        g.connect(master);
+        g.connect(bus);
       }
       return g;
     }
@@ -300,6 +323,15 @@
     function setMuted(on) {
       muted = !!on;
       if (master) master.gain.value = muted ? 0 : volume;
+      if (volume > 0 && musicVolume > 0) startMusic();
+    }
+
+    // One master bus: the settings panel writes here.
+    function setVolume(v) {
+      const n = Number(v);
+      volume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : volume));
+      if (master) master.gain.value = muted ? 0 : volume;
+      return volume;
     }
 
     function toggleMute() {
@@ -308,10 +340,75 @@
       return muted;
     }
 
+    // ---- channels -------------------------------------------------------
+    // A slow, quiet pad under the match, so the music channel controls
+    // something real. It starts only after a gesture has created the context.
+    function startMusic() {
+      if (!ctx || !musicBus || music || musicVolume <= 0) return;
+      const g = ctx.createGain();
+      g.gain.value = 0.12;
+      g.connect(musicBus);
+      const filter = ctx.createBiquadFilter();
+      filter.type = "lowpass";
+      filter.frequency.value = 640;
+      filter.Q.value = 0.6;
+      filter.connect(g);
+      const notes = [110, 164.81, 220, 329.63];
+      const oscs = [];
+      notes.forEach((hz, i) => {
+        const osc = ctx.createOscillator();
+        osc.type = i % 2 ? "triangle" : "sine";
+        osc.frequency.value = hz;
+        const og = ctx.createGain();
+        og.gain.value = 0.16 / (i + 1);
+        osc.connect(og);
+        og.connect(filter);
+        osc.start();
+        oscs.push(osc);
+      });
+      const lfo = ctx.createOscillator();
+      lfo.frequency.value = 0.05;
+      const lfoGain = ctx.createGain();
+      lfoGain.gain.value = 0.03;
+      lfo.connect(lfoGain);
+      lfoGain.connect(g.gain);
+      lfo.start();
+      music = { g, filter, oscs, lfo };
+    }
+
+    function stopMusic() {
+      if (!music) return;
+      try {
+        for (const o of music.oscs) o.stop();
+        music.lfo.stop();
+        music.g.disconnect();
+      } catch (e) { /* already stopped */ }
+      music = null;
+    }
+
+    function setSfxVolume(v) {
+      const n = Number(v);
+      sfxVolume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : sfxVolume));
+      if (sfxBus) sfxBus.gain.value = sfxVolume;
+      return sfxVolume;
+    }
+
+    function setMusicVolume(v) {
+      const n = Number(v);
+      musicVolume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : musicVolume));
+      if (musicBus) musicBus.gain.value = musicVolume;
+      if (musicVolume > 0) startMusic();
+      else stopMusic();
+      return musicVolume;
+    }
+
     return {
       shot, knife, throwNade, bounce, explosion, whiz, impact, hit, shatter,
       reload, switchTo, step, hurt, dissolve,
-      setMuted, toggleMute,
+      setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume,
+      get volume() { return volume; },
+      get sfxVolume() { return sfxVolume; },
+      get musicVolume() { return musicVolume; },
       get muted() { return muted; },
       get ready() { return !!ctx; },
     };

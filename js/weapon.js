@@ -34,6 +34,13 @@
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
+  // The equipped weapon is a slot-0 variant (AR/SMG/shotgun/DMR), so the
+  // armoury changes ammo, cadence, damage, recoil and range without a second
+  // viewmodel. Operator and collection modifiers scale it on top.
+  function savedGun() {
+    try { return localStorage.getItem("shatter.gun") || "ar"; } catch (e) { return "ar"; }
+  }
+
   function emissive(name, hex, alpha, scene) {
     const m = new BABYLON.StandardMaterial(name, scene);
     m.emissiveColor = BABYLON.Color3.FromHexString(hex);
@@ -52,6 +59,7 @@
     const skinned = opts.skinned;
     const fx = opts.fx || (window.createFx ? window.createFx(scene, camera) : null);
     const juice = window.__juice || null;
+    const progress = window.__progress || null;
     const engine = scene.getEngine();
     const ammoEl = document.getElementById("ammo");
     const crossEl = document.getElementById("crosshair");
@@ -63,6 +71,17 @@
     const forceFire = /[?&]fire=1/.test(location.search);
     const fireLog = forceFire || /[?&]firelog=1/.test(location.search);
     const audio = opts.audio || window.__audio || null;
+    const loadout = window.__loadout || null;
+    const MODS = loadout ? loadout.mods() : { damage: 1, reload: 1, speed: 1 };
+    const GADGETS = window.createGadgets ? window.createGadgets() : null;
+    window.__gadgets = GADGETS;
+    const variant = window.spVariant ? window.spVariant(savedGun()) : null;
+    if (variant) {
+      SLOT_DEFS[0] = Object.assign(SLOT_DEFS[0], {
+        key: variant.id, label: variant.label, ammo: variant.ammo, rate: variant.rate,
+        damage: variant.damage, reload: variant.reload, recoil: variant.recoil, auto: variant.auto,
+      });
+    }
     const wnameEl = document.getElementById("wname");
     const slotsEl = document.getElementById("slots");
     // The baked rifle can be hidden (the other three slots hold props instead).
@@ -247,6 +266,18 @@
     nadeBall.material = nadeMat;
     nadeBall.isPickable = false;
     boxProp(props.grenade, "vmNadeCap", 0.05, 0.035, 0.05, 0, 0.06, 0, darkMat);
+    // Shared armoury materials: the equipped skins recolour the props with the
+    // same metal/polymer/rubber language the rifle follows (docs/WEAPON-SPEC.md).
+    const styleLib = window.createWeaponLibrary ? window.createWeaponLibrary(scene) : null;
+    function paintSkins() {
+      if (!styleLib || !window.spApplySkin || !window.__loadout) return;
+      const lo = window.__loadout;
+      window.spApplySkin({ pistol: props.pistol }, lo.skinFor("pistol"), styleLib);
+      window.spApplySkin({ knife: props.knife }, lo.skinFor("knife"), styleLib);
+    }
+    paintSkins();
+    // The armoury can swap a skin mid-session without a reload.
+    window.__applyLoadout = paintSkins;
 
     function placeProp(root, forward, up, side, pitch) {
       const f = player.state.facing;
@@ -279,7 +310,7 @@
       && !RIFLE_RE.test(m.name) && !/^impact|^fx/i.test(m.name);
 
     // What the bullet struck decides what it throws off (js/fx.js SURFACE).
-    const FLOOR_RE = /floor|ground|sand|terrain|dune|nama/i;
+    const FLOOR_RE = /floor|ground|sand|terrain|dune|nama|island|beach|^path$/i;
     const WOOD_RE = /crate|wood|plank|dummy|board|barrel|pallet/i;
     const METAL_RE = /metal|steel|pipe|rail|beam|vent|hatch/i;
     function surfaceKind(mesh) {
@@ -293,21 +324,71 @@
     // A click is QUEUED, not only sampled: a quick click releases inside the
     // same frame, and polling a held flag dropped every one of them (measured:
     // mousePressed+mouseReleased back to back = 0 shots with the rifle up).
+    // Mouse and keyboard share one binding table: FIRE can be a mouse button or
+    // a key, and the four weapon slots can be either.
+    const bound = (action, ev, fallback) => {
+      const kb = window.__keys;
+      if (kb) return kb.matches(action, ev);
+      if (typeof fallback === "string" && fallback.indexOf("Mouse") === 0) {
+        return ev.button === Number(fallback.slice(5));
+      }
+      return ev.code === fallback;
+    };
     addEventListener("mousedown", (e) => {
-      if (e.button !== 0) return;
-      trigger = true;
-      fireQueued = true;
+      // No shooting at the lobby: the menus sit over the same window.
+      if (window.__bindingKey || !window.__spGameStarted) return;
+      if (bound("fire", e, "Mouse0")) {
+        trigger = true;
+        fireQueued = true;
+      }
+      for (let i = 0; i < 4; i++) if (bound("slot" + (i + 1), e, "Digit" + (i + 1))) switchSlot(i);
     });
-    addEventListener("mouseup", (e) => { if (e.button === 0) trigger = false; });
+    addEventListener("mouseup", (e) => {
+      if (window.__bindingKey) return;
+      if (bound("fire", e, "Mouse0")) trigger = false;
+    });
+    addEventListener("keyup", (e) => {
+      if (bound("fire", e, "Mouse0")) trigger = false;
+    });
     addEventListener("blur", () => { trigger = false; });
     addEventListener("contextmenu", (e) => e.preventDefault());
     // Q spends a Shard on a shot that ignores shields.
     addEventListener("keydown", (e) => {
-      if (e.repeat) return;
-      if (e.code === "KeyQ") shardQueued = true;
-      const n = /^Digit([1-4])$/.exec(e.code);
-      if (n) switchSlot(Number(n[1]) - 1);
+      if (e.repeat || window.__bindingKey) return;
+      const on = (action, fallback) => bound(action, e, fallback);
+      // FIRE can be bound to a key as well as a mouse button.
+      if (on("fire", "Mouse0")) { trigger = true; fireQueued = true; }
+      if (on("shard", "KeyQ")) queueShard();
+      // The ability fires on its cooldown, the finisher needs a wounded target.
+      if (on("ability", "KeyX")) useAbility();
+      if (on("finisher", "KeyB") && battle && battle.finisher) battle.finisher();
+      // The grenade payload cycles: frag, flash, EMP, smoke.
+      if (on("grenade", "KeyG")) cycleGrenadePayload();
+      for (let i = 0; i < 4; i++) if (on("slot" + (i + 1), "Digit" + (i + 1))) switchSlot(i);
     });
+
+    // Public action entry points, shared by keyboard and gamepad.
+    function cycleGrenadePayload() {
+      if (!GADGETS) return null;
+      const g = GADGETS.cycleGrenade();
+      showToast("GRENADE \u2014 " + g.name);
+      return g;
+    }
+
+    function useAbility() {
+      if (!GADGETS || !battle) return false;
+      const a = GADGETS.useAbility();
+      if (!a) { showToast("ABILITY RECHARGING"); return false; }
+      if (a.id === "dash") {
+        if (battle.boostPlayer) battle.boostPlayer(1.55, 0.7);
+        if (window.__spSlowmo) window.__spSlowmo(0.6, 0.25);
+        showToast("DASH");
+      } else if (a.id === "barrier") showToast("BARRIER UP \u2014 5s");
+      else if (a.id === "pulse" && battle.pulse) battle.pulse();
+      return true;
+    }
+
+    function queueShard() { shardQueued = true; }
 
     function setAmmoText(text) {
       if (ammoEl) ammoEl.textContent = text;
@@ -323,8 +404,14 @@
       }
       if (wnameEl) wnameEl.textContent = d.label;
       if (slotsEl) {
+        const names = ["RIFLE", "PISTOL", "KNIFE", "GRENADE"];
         for (let i = 0; i < slotsEl.children.length; i++) {
           slotsEl.children[i].classList.toggle("on", i === slot);
+          // The chips show the bound key, so a remap is visible in the match.
+          if (i < 4 && window.__keys && names[i]) {
+            const code = window.__keys.codes("slot" + (i + 1))[0];
+            slotsEl.children[i].textContent = (code ? window.__keys.label(code) : String(i + 1)) + " " + names[i];
+          }
         }
       }
     }
@@ -343,7 +430,8 @@
       cooldown = 0.2;
       shake = Math.min(shake + 0.012, 0.12);
       bloom = Math.max(bloom, 5);
-      setRifleVisible(SLOT_DEFS[slot].key === "rifle");
+      // Slot 0 is always the primary rifle body, whichever variant is loaded.
+      setRifleVisible(slot === 0);
       if (reloadEl) reloadEl.classList.remove("on");
       if (ammoEl) { ammoEl.classList.remove("swap"); void ammoEl.offsetWidth; ammoEl.classList.add("swap"); }
       if (audio) audio.switchTo();
@@ -394,6 +482,7 @@
     function swingKnife() {
       cooldown = SLOT_DEFS[2].rate;
       shots++;
+      if (progress) progress.shot("knife");
       const f = player.state.facing;
       const origin = new BABYLON.Vector3(player.state.pos.x, player.state.pos.y + 1.25, player.state.pos.z);
       const dir = new BABYLON.Vector3(Math.sin(f), 0, Math.cos(f));
@@ -411,12 +500,24 @@
         if (audio) audio.impact(surfaceKind(pick.pickedMesh), pick.pickedPoint);
         // A knife opens a partition panel in a couple of swings.
         if (destruction) destruction.hit(pick.pickedMesh, pick.pickedPoint, n, 2);
+        if (window.__tracks) {
+          const wy = window.__waterY;
+          if (wy != null && pick.pickedPoint.y < wy - 0.04) {
+            window.__tracks.splash(pick.pickedPoint, 0.8, wy);
+            if (window.__island && window.__island.wet) window.__island.wet(0.3);
+          } else {
+            window.__tracks.impact(pick.pickedPoint, n, surfaceKind(pick.pickedMesh), { weapon: "knife", dir });
+          }
+        }
         markHit(false, false);
         return;
       }
-      const res = bot ? battle.playerHit(bot, SLOT_DEFS[2].damage) : battle.playerHitRemote(remote, SLOT_DEFS[2].damage);
+      const res = bot ? battle.playerHit(bot, SLOT_DEFS[2].damage * MODS.damage) : battle.playerHitRemote(remote, SLOT_DEFS[2].damage * MODS.damage);
       const hex = window.TEAM_HEX ? window.TEAM_HEX[bot ? bot.team : remote.team] : null;
       if (res.friendly) { showToast("FRIENDLY FIRE IS OFF"); return; }
+      if (progress) progress.hit("knife", false);
+      if (progress && res.broke) progress.shatter();
+      if (res.killed && progress) progress.kill("knife", false);
       if (fx) fx.impactBurst(pick.pickedPoint, n, "body", hex);
       if (audio) audio.hit("flesh");
       const dealt = (res.absorbed || 0) + (res.leaked || 0);
@@ -449,7 +550,8 @@
       g.mesh.position.copyFrom(from);
       g.vel.copyFrom(dir.scale(11));
       g.vel.y += 2.4;
-      g.fuse = 2.1;
+      g.type = GADGETS ? GADGETS.grenade().id : "frag";
+      g.fuse = GADGETS ? GADGETS.grenade().fuse : 2.1;
       g.blink = 0;
       g.live = true;
       g.mesh.setEnabled(true);
@@ -502,10 +604,37 @@
           nadeMat.emissiveColor = BABYLON.Color3.Black();
           if (fx) fx.explosion(at);
           if (audio) audio.explosion(at);
-          if (battle && battle.explode) battle.explode(at, NADE_RADIUS, NADE_DAMAGE, 9);
+          // Foliage is thrown away from the blast and springs back.
+          if (window.__island && window.__island.wind && window.__island.wind.blast) {
+            window.__island.wind.blast(at, 9, 1.4);
+          }
+          // The payload decides what happens: frag kills, flash stumbles, EMP
+          // drains shields. Only frags crater the ground and wreck the room.
+          const gtype = g.type || "frag";
+          if (gtype === "flash") {
+            if (battle && battle.gadgetBlast) battle.gadgetBlast(at, 7.2, { stumble: 1.3 });
+          } else if (gtype === "emp") {
+            if (battle && battle.gadgetBlast) battle.gadgetBlast(at, 6.2, { shield: 62 });
+          } else if (gtype === "frag" && battle && battle.explode) {
+            battle.explode(at, NADE_RADIUS, NADE_DAMAGE, 9);
+          }
           // The blast is also what wrecks the room: panels go, furniture goes,
           // debris gets thrown, and everything loose nearby is knocked about.
-          if (destruction) destruction.blast(at, NADE_RADIUS, 9, 9);
+          if (gtype === "frag" && destruction) destruction.blast(at, NADE_RADIUS, 9, 9);
+          // The ground remembers a blast: a scorch and a crater under it.
+          if (gtype === "frag" && window.__tracks) {
+            const down = new BABYLON.Ray(at, BABYLON.Axis.Down, 8);
+            const ground = scene.pickWithRay(down, (m) => !!m.isPickable && !/^nade|^fx|^tr_/i.test(m.name || ""));
+            const wy = window.__waterY;
+            if (ground && ground.hit && wy != null && ground.pickedPoint.y < wy - 0.05) {
+              // A blast over the shallows throws water, not scorch and sand.
+              window.__tracks.splash(ground.pickedPoint, 2.4, wy);
+            } else if (ground && ground.hit) {
+              const gn = (ground.getNormal(true) || BABYLON.Axis.Y).normalize();
+              window.__tracks.scorch(ground.pickedPoint, gn, 1.9);
+              window.__tracks.crater(ground.pickedPoint, gn, 1.1);
+            }
+          }
           // Blast shake is the biggest impulse in the game, so it gets its own
           // cap instead of the per-shot one.
           shake = Math.min(shake + 0.4, 0.5);
@@ -540,12 +669,30 @@
       mark.setEnabled(true);
     }
 
+    // Gun Game hands the player the next rung of the ladder.
+    function gunGameStep(step) {
+      if (step === "pistol") return switchSlot(1);
+      if (step === "knife") return switchSlot(2);
+      const v = window.spVariant ? window.spVariant(step) : null;
+      if (!v) return switchSlot(0);
+      SLOT_DEFS[0] = Object.assign(SLOT_DEFS[0], {
+        key: v.id, label: v.label, ammo: v.ammo, rate: v.rate, damage: v.damage,
+        reload: v.reload, recoil: v.recoil, auto: v.auto,
+      });
+      ammoLeft[0] = v.ammo;
+      if (slot === 0) { ammo = v.ammo; paintAmmo(); }
+      showToast(v.name + " \u2014 " + v.label);
+      return switchSlot(0);
+    }
+    window.__gunGame = gunGameStep;
+
     function fire() {
       const def = SLOT_DEFS[slot];
       if (def.key === "grenade") { throwGrenade(); return; }
       if (def.key === "knife") { swingKnife(); return; }
       ammo--;
       shots++;
+      if (progress) progress.shot(def.key);
       paintAmmo();
       cooldown = def.rate;
       const rk = def.recoil;
@@ -589,15 +736,19 @@
           // A combatant, not scenery: the shield rules decide what the hit does,
           // so no bullet hole is left on the body. Remote players run the same
           // rules and the relay carries the damage to their machine.
-          const res = bot ? battle.playerHit(bot, def.damage) : battle.playerHitRemote(remote, def.damage);
+          // Damage zones: above the shoulders is a headshot, below the knee a
+          // glancing hit. The rest of the body is the baseline round.
+          const head = !!bot && (pick.pickedPoint.y - bot.pos.y) > 1.5;
+          const low = !!bot && !head && (pick.pickedPoint.y - bot.pos.y) < 0.75;
+          const zone = head ? 1.6 : low ? 0.8 : 1;
+          const res = bot ? battle.playerHit(bot, def.damage * zone * MODS.damage) : battle.playerHitRemote(remote, def.damage * zone * MODS.damage);
           const team = bot ? bot.team : remote.team;
           const hex = window.TEAM_HEX ? window.TEAM_HEX[team] : null;
-          // Above the shoulders on the body is a head hit: the marker and the
-          // number say so, but the damage stays the same as any other hit.
-          const head = !!bot && (pick.pickedPoint.y - bot.pos.y) > 1.5;
           if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
           else {
             hits++;
+            if (progress) progress.hit(def.key, head);
+            if (progress && res.broke) progress.shatter();
             if (audio) audio.hit(res.leaked > 0 ? "flesh" : "shield");
           }
           if (fx) fx.impactBurst(pick.pickedPoint, n, "body", hex);
@@ -608,6 +759,11 @@
               color: hex,
               prefix: res.broke ? "BREAK " : "",
             });
+          }
+          if (res.killed && progress) progress.kill(def.key, head);
+          if (res.killed && window.__spModeSession && window.__spModeSession.rules.ladder) {
+            const step = window.__spModeSession.playerKill(def.key);
+            if (step.upgraded && window.__gunGame) window.__gunGame(step.gun);
           }
           if (res.killed && bot && battle.killDir) battle.killDir(bot, ray.direction);
           markHit(res.killed, head);
@@ -631,6 +787,16 @@
             destruction.nudge(pick.pickedPoint, 1.5, 1);
           }
           placeMark(pick.pickedPoint, n);
+          // The round, not the surface alone, sizes the mark it leaves. A hit
+          // below the sea surface throws up water instead of a divot.
+          if (window.__tracks) {
+            const wy = window.__waterY;
+            if (wy != null && pick.pickedPoint.y < wy - 0.04) {
+              window.__tracks.splash(pick.pickedPoint, 1.15, wy);
+            } else {
+              window.__tracks.impact(pick.pickedPoint, n, kind, { weapon: def.key, dir: ray.direction });
+            }
+          }
           markHit(false, false);
         }
       }
@@ -711,7 +877,7 @@
           paintAmmo();
         }
       } else if (ammo <= 0 && def.reload > 0) {
-        reloadTimer = def.reload;
+        reloadTimer = def.reload * MODS.reload;
         setAmmoText("RELOADING");
         fireQueued = false;
         if (audio) audio.reload();
@@ -754,6 +920,7 @@
         else if (propKey === "pistol") placeProp(props.pistol, 0.5, 1.36 + bob, 0.16, 0.02);
         else placeProp(props.grenade, 0.46, 1.34 + bob, 0.18, 0.1);
       }
+      if (GADGETS) GADGETS.tick(dt);
       updateNades(dt);
       updateDummies(dt);
       if (fx) fx.update(dt);
@@ -810,6 +977,10 @@
       : fx.sparks.getActiveCount ? fx.sparks.getActiveCount() : (fx.sparks.particles || []).length);
     return {
       update, fire, reset, pickGun, refill,
+      setTrigger: (on) => { trigger = !!on; },
+      queueFire: () => { fireQueued = true; },
+      selectSlot: (i) => switchSlot(Number(i) || 0),
+      cycleGrenadePayload, useAbility, queueShard,
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };

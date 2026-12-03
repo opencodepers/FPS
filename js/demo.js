@@ -120,6 +120,15 @@
   skyMat.reflectionTexture.coordinatesMode = BABYLON.Texture.SKYBOX_MODE;
   skyMat.diffuseColor = BABYLON.Color3.Black();
   skyMat.specularColor = BABYLON.Color3.Black();
+  // Until the HDR is ready the sky is a flat dusk blue instead of black, so a
+  // slow decode never reads as a black screen.
+  skyMat.emissiveColor = BABYLON.Color3.FromHexString(SKY_TOP).scale(0.35);
+  const skyWait = setInterval(() => {
+    if (!scene.environmentTexture || scene.environmentTexture.isReady()) {
+      skyMat.emissiveColor = BABYLON.Color3.Black();
+      clearInterval(skyWait);
+    }
+  }, 250);
   sky.material = skyMat;
 
   // Deterministic layout: same map every load, so shots and tweaks are comparable.
@@ -450,20 +459,38 @@
     for (const proto of protos.values()) proto.wrap.setEnabled(false);
 
     if (OPT) {
-      scene.blockMaterialDirtyMechanism = true;
       ground.freezeWorldMatrix();
       ground.doNotSyncBoundingInfo = true;
       if (sandMat.freeze) sandMat.freeze();
-      // The sun never moves, so the shadow map is rendered once and reused.
-      const rtt = BABYLON.RenderTargetTexture;
-      if (rtt && rtt.REFRESHRATE_RENDER_ONCE != null) {
-        shadows.getShadowMap().refreshRate = rtt.REFRESHRATE_RENDER_ONCE;
-      }
+      // Freeze the static pass only AFTER one full frame. Doing it here used to
+      // leave the map nearly black on machines where the HDR environment or a
+      // material's shader was still resolving: with the dirty mechanism blocked
+      // the PBR materials never picked up their env/shadow defines, and the
+      // shadow map could be captured before its casters existed.
+      scene.onAfterRenderObservable.addOnce(() => {
+        const rtt = BABYLON.RenderTargetTexture;
+        if (rtt && rtt.REFRESHRATE_RENDER_ONCE != null) {
+          shadows.getShadowMap().refreshRate = rtt.REFRESHRATE_RENDER_ONCE;
+        }
+        scene.blockMaterialDirtyMechanism = true;
+      });
     }
     const world = { props: instanceCount, meshes: scene.meshes.length };
-    statusEl.textContent = "READY";
-    loadingEl.classList.add("is-gone");
-    setTimeout(() => { loadingEl.hidden = true; }, 600);
+    // Do not hand the map over until the 5 MB HDR probe is decoded: revealing it
+    // early showed a black sky and unlit PBR scans (the "black screen" report).
+    const envReady = () => !scene.environmentTexture || scene.environmentTexture.isReady();
+    const finish = () => {
+      statusEl.textContent = "READY";
+      loadingEl.classList.add("is-gone");
+      setTimeout(() => { loadingEl.hidden = true; }, 600);
+    };
+    if (envReady()) finish();
+    else {
+      let tries = 0;
+      const wait = setInterval(() => {
+        if (envReady() || ++tries > 32) { clearInterval(wait); finish(); }
+      }, 250);
+    }
     window.__demo = {
       scene, camera, world,
       // Lets a test (or the console) point the camera without pointer lock.
@@ -584,6 +611,7 @@
         " · DRAWN " + scene.getActiveMeshes().length + "/" + scene.meshes.length +
         " · TRIS " + scene.getTotalVertices().toLocaleString() +
         " · RES " + (1 / (quality ? quality.state().scale : scale)).toFixed(2) + "x" +
+        " · ENV " + (scene.environmentTexture && scene.environmentTexture.isReady() ? "OK" : "…") +
         (quality ? " · GFX " + quality.label() : "") +
         " · X " + p.x.toFixed(0) + " Z " + p.z.toFixed(0) +
         (flying ? " · FLY" : "");

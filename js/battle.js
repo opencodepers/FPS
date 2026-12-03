@@ -17,6 +17,19 @@
   const BOT_SPEED = 3.4;
   const RESPAWN = 4;
   const ROUND_POINTS = 10;      // shatters that take a single round
+  // The selected mode overrides respawn and score target. Unknown ids fall back
+  // to team deathmatch, so a stale save can never lock the match up.
+  const MODE = window.createModeSession ? window.createModeSession(window.__spModeId || "tdm") : null;
+  window.__spModeSession = MODE;
+  const modeRespawn = () => {
+    const r = MODE && MODE.rules.respawn;
+    return r === Infinity ? 1e9 : (r || RESPAWN);
+  };
+  const modeTarget = () => {
+    if (!MODE) return ROUND_POINTS;
+    const t = MODE.rules.target;
+    return t == null ? ROUND_POINTS : t;
+  };
   const DEATH_TIME = 0.8;       // fall-over before the body lies still
   const LIE_TIME = 1.6;         // time on the floor before the pixel burst
   const KNOCK_TIME = 1.35;      // blast knockdown: off the feet, then back up
@@ -66,10 +79,18 @@
     const headMat = material(scene, "bhHead", "#d9dde6", null);
 
     const bots = [];
-    const spawns = {
+    // A map can hand in its own spawn pairs; the blockout arena falls back to
+    // the layout it was balanced around. Keeping it in the map contract means
+    // the island's team B can start inside the building without battle.js
+    // knowing anything about buildings.
+    const spawns = arena.spawns || {
       [TEAM_A]: [[-4, 0, 17], [4, 0, 17]],
       [TEAM_B]: [[-4, 0, -17], [0, 0, -19], [4, 0, -17]],
     };
+    // Bots have no path finding and no gravity: they walk a flat plane, so the
+    // map tells them how far that plane reaches. The island is 80 m wide, the
+    // arena and the office 46.
+    const PLAY_LIMIT = Math.max(10, ((arena.bounds && arena.bounds.size) || 46) / 2 - 1.5);
 
     // ---- player side ------------------------------------------------------
     let playerFighter = S.fighter("aegis");
@@ -216,6 +237,8 @@
         knock: 0,
         vy: 0,
         dragged: false,
+        // Personality: shapes cadence, accuracy and how often it repositions.
+        role: ["rusher", "flanker", "anchor", "support"][id % 4],
       };
       for (const mesh of stub.getChildMeshes()) mesh.metadata = { bot };
       bots.push(bot);
@@ -372,6 +395,12 @@
       pending = 0;
       round = 1;
       roundsWon = [0, 0];
+      playerKills = 0;
+      deaths = 0;
+      killStreak = 0;
+      bestStreak = 0;
+      carrying = false;
+      if (fxUi.end) fxUi.end.hidden = true;
       beginRound();
     }
 
@@ -389,10 +418,14 @@
       if (dragBot) dragBot.dragged = false;
       dragBot = null;
       dragHeld = false;
-      if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed));
+      const lm = window.__loadout ? window.__loadout.mods() : null;
+      const modeSpeed = MODE && MODE.rules.speed ? MODE.rules.speed : 1;
+      if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed * (lm ? lm.speed : 1) * modeSpeed));
       if (player.reset) player.reset();
       if (pickups) pickups.reset();
       bots.forEach((bot, i) => resetBot(bot, i));
+      buildObjectives();
+      introCard();
       showToast(round > 1 ? "ROUND " + round + " — FIGHT" : playerFighter.core.name + " CORE ONLINE");
       paintHud();
     }
@@ -406,8 +439,23 @@
       const name = team === TEAM_A ? "A" : "B";
       if (bestOf <= 1 || roundsWon[team] >= needed) {
         seriesOver = true;
-        pending = 6;
-        showToast("TEAM " + name + " TAKES THE SERIES " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]);
+        pending = 0;
+        started = false;
+        // The player's career records the finished series, win or loss.
+        if (window.__progress) window.__progress.match(team === TEAM_A);
+        let rankNote = "";
+        if (MODE && MODE.rules.rated && window.rankedDelta) {
+          try {
+            const key = "shatter.rank.v1";
+            const before = Number(localStorage.getItem(key) || 0) || 0;
+            const delta = window.rankedDelta(team === TEAM_A, roundsWon[TEAM_A], roundsWon[TEAM_B]);
+            const after = Math.max(0, before + delta);
+            localStorage.setItem(key, String(after));
+            rankNote = " \u00b7 " + (delta >= 0 ? "+" : "") + delta + " " + (window.rankFor ? window.rankFor(after) : "RATING");
+          } catch (e) { /* storage off */ }
+        }
+        showToast("TEAM " + name + " TAKES THE SERIES " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B] + rankNote);
+        showMatchEnd(team === TEAM_A);
       } else {
         pending = 4;
         showToast("ROUND " + round + " TO TEAM " + name + " — " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]);
@@ -421,9 +469,15 @@
       score[killerTeam] += 1;
       feed(killer || "TEAM " + (killerTeam === TEAM_A ? "A" : "B"), "BOT " + bot.label, killerTeam);
       // A player elimination gets a beat of slow motion under it.
+      if (killer === "YOU") {
+        playerKills += 1;
+        killStreak += 1;
+        bestStreak = Math.max(bestStreak, killStreak);
+      }
       if (killer === "YOU" && window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
+      if (killer === "YOU" && navigator.vibrate) { try { navigator.vibrate(18); } catch (e) { /* no haptics */ } }
       bot.alive = false;
-      bot.respawn = RESPAWN;
+      bot.respawn = modeRespawn();
       // The body falls first and is hidden a beat later, so an elimination
       // reads as a hit that landed rather than a model that vanished.
       bot.dying = DEATH_TIME;
@@ -452,13 +506,17 @@
           30
         );
       }
-      if (score[killerTeam] >= ROUND_POINTS) roundOver(killerTeam);
+      const target = modeTarget();
+      if (target > 0 && score[killerTeam] >= target) roundOver(killerTeam);
     }
 
     function hurtPlayer(amount, shooterFighter, fromPos) {
       if (playerDown > 0) return null;
       if (window.__audio && amount > 0) window.__audio.hurt();
-      const out = S.damage(playerFighter, amount, { direct: true });
+      // A deployed barrier soaks a little over half of incoming damage.
+      const barrier = window.__gadgets && window.__gadgets.state().barrier > 0;
+      const dealt = barrier ? amount * 0.45 : amount;
+      const out = S.damage(playerFighter, dealt, { direct: true });
       if (shooterFighter && out.absorbed > 0) S.leech(shooterFighter, out.absorbed);
       // Directional tell: which way the damage came from, in screen space.
       if (fromPos && window.__juice && player.camYaw !== undefined) {
@@ -478,7 +536,20 @@
       }
       if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
       if (out.killed) {
-        playerDown = 1.6;
+        // Downed, not gone: ten seconds to be revived, then redeploy.
+        playerDown = 10;
+        deaths += 1;
+        // A carried flag drops where you fell instead of vanishing.
+        if (carrying && flags) {
+          carrying = false;
+          flags.b.root.position.copyFrom(flags.baseB);
+          flags.b.root.setEnabled(true);
+        }
+        killStreak = 0;
+        reviveAcc = 0;
+        deathFrom = fromPos ? { x: fromPos.x, y: fromPos.y, z: fromPos.z } : null;
+        deathCam = 1.8;
+        if (navigator.vibrate) { try { navigator.vibrate([40, 60, 40]); } catch (e) { /* no haptics */ } }
         // The body collapses first; the redeploy happens when the timer ends.
         if (player.collapse) player.collapse();
         if (pickups) {
@@ -490,7 +561,10 @@
           );
         }
         playerFighter = S.fighter(playerCoreKey);
-        showToast("YOU WERE SHATTERED — REDEPLOYING");
+        playerFighter.shield = 0;
+        playerFighter.hp = 1;
+        playerFighter.broken = true;
+        showToast("YOU ARE DOWN — HOLD FOR REVIVE");
       }
       paintHud();
       return out;
@@ -615,7 +689,10 @@
           );
         }
         playerFighter = S.fighter(playerCoreKey);
-        showToast("YOU WERE SHATTERED — REDEPLOYING");
+        playerFighter.shield = 0;
+        playerFighter.hp = 1;
+        playerFighter.broken = true;
+        showToast("YOU ARE DOWN — HOLD FOR REVIVE");
       }
       paintHud();
       return out;
@@ -638,8 +715,8 @@
         else if (m === dzMin) p.z -= m;
         else p.z += m;
       }
-      p.x = Math.max(-21.5, Math.min(21.5, p.x));
-      p.z = Math.max(-21.5, Math.min(21.5, p.z));
+      p.x = Math.max(-PLAY_LIMIT, Math.min(PLAY_LIMIT, p.x));
+      p.z = Math.max(-PLAY_LIMIT, Math.min(PLAY_LIMIT, p.z));
       p.y = 0;
     }
 
@@ -692,8 +769,8 @@
             if (Math.abs(bot.pos.x - bx) > 1e-3) { f.vx = -f.vx * 0.45; f.spin += 0.9; }
             if (Math.abs(bot.pos.z - bz) > 1e-3) { f.vz = -f.vz * 0.45; f.spin += 0.9; }
             bot.pos.y = keepY;
-            bot.pos.x = Math.max(-21.4, Math.min(21.4, bot.pos.x));
-            bot.pos.z = Math.max(-21.4, Math.min(21.4, bot.pos.z));
+            bot.pos.x = Math.max(-PLAY_LIMIT + 0.1, Math.min(PLAY_LIMIT - 0.1, bot.pos.x));
+            bot.pos.z = Math.max(-PLAY_LIMIT + 0.1, Math.min(PLAY_LIMIT - 0.1, bot.pos.z));
           }
           const spin = f.spin * ease;
           bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
@@ -788,6 +865,17 @@
       } else if (bot.shove) bot.shove.setAll(0);
       resolveCollision(bot.pos);
 
+      // The same ground rules as the player: a bot walking on sand leaves
+      // prints behind it. Presentation only, so it never touches bot logic.
+      if (window.__tracks && arena.ground === "sand") {
+        bot.footAcc = (bot.footAcc || 0) + speed * dt;
+        if (bot.footAcc >= 1.5) {
+          bot.footAcc = 0;
+          bot.footSide = -(bot.footSide || 1);
+          window.__tracks.print(bot.pos, bot.yaw, { side: bot.footSide, gait: 0.45, scale: 0.85 });
+        }
+      }
+
       // Skinned locomotion: idle when standing, aim-run while closing or
       // strafing, with the clip speed tied to how fast the bot is moving.
       const moving = stride > 0.2;
@@ -814,14 +902,15 @@
       // Shield bubble reads as an outline: bright while up, faint when broken.
       const pct = bot.fighter.shield / bot.fighter.maxShield;
       bot.shieldMesh.visibility = (bot.fighter.broken ? 0.05 : 0.12 + 0.22 * pct)
-        + 0.3 * ((bot.hitGlow || 0) / 0.16);
+        + 0.3 * ((bot.hitGlow || 0) / 0.16) + (bot.marked > 0 ? 0.22 : 0);
       bot.crystal.setEnabled(bot.fighter.shards > 0);
       if (bot.fighter.shards > 0) bot.crystal.rotation.y += dt * 2.4;
 
       // Fire.
       bot.fireTimer -= dt;
       if (bot.fireTimer > 0 || dist > BOT_RANGE) return;
-      bot.fireTimer = 0.26 + Math.random() * 0.18;
+      const role = window.SP_AI_ROLES ? window.SP_AI_ROLES[bot.role] || window.SP_AI_ROLES.support : null;
+      bot.fireTimer = (0.26 + Math.random() * 0.18) / (role ? role.aggression : 1);
       const eye = new BABYLON.Vector3(bot.pos.x, 1.45, bot.pos.z);
       const aim = new BABYLON.Vector3(best.pos.x, 1.2, best.pos.z);
       if (!clearLine(eye, aim, dist)) return;
@@ -834,7 +923,12 @@
         const t = BABYLON.Vector3.Dot(head.subtract(eye), dir) / Math.max(dir.lengthSquared(), 1e-4);
         if (t > 0 && t < 1) {
           const miss = head.subtract(eye.add(dir.scale(t))).length();
-          if (miss < 1.15) window.__audio.whiz(head);
+          if (miss < 1.15) {
+            window.__audio.whiz(head);
+            // Suppression: sustained near misses shake the aim and decay as
+            // soon as the fire stops (js/gadgets.js owns the numbers).
+            if (window.__gadgets) window.__gadgets.addSuppression(0.3);
+          }
         }
       }
 
@@ -849,7 +943,9 @@
           if (out.killed) creditKill(best.bot, bot.team, "BOT " + bot.label);
         }
       } else {
-        const hit = 0.62 + 0.25 * (dist < 12 ? 1 : 0);
+        // Personality decides accuracy: support sprays, anchors are tight.
+        const spread = window.aiAimSpread ? window.aiAimSpread(bot.role, false) : 0.02;
+        const hit = 0.64 + 0.25 * (dist < 12 ? 1 : 0) - spread * 2;
         if (Math.random() > hit) return;
         if (best.player) hurtPlayer(BOT_DAMAGE, bot.fighter, bot.pos);
         else {
@@ -1020,11 +1116,29 @@
         toastTimer -= dt;
         if (toastTimer <= 0 && el.toast) el.toast.classList.remove("on");
       }
+      updateFeel(dt);
+      updateObjectives(dt);
       if (playerDown > 0) {
         playerDown -= dt;
+        // A teammate within reach can revive you before the timer runs out.
+        const mate = bots.find((b) => b.alive && !b.benched && b.team === TEAM_A
+          && Math.hypot(b.pos.x - player.state.pos.x, b.pos.z - player.state.pos.z) < 3.2);
+        if (mate) {
+          reviveAcc += dt;
+          if (fxUi.revive) { fxUi.revive.hidden = false; fxUi.revive.textContent = "REVIVING " + Math.min(100, Math.round((reviveAcc / 2.2) * 100)) + "%"; }
+          if (reviveAcc >= 2.2) { revivePlayer(); if (fxUi.revive) fxUi.revive.hidden = true; }
+        } else {
+          reviveAcc = 0;
+          if (fxUi.revive) { fxUi.revive.hidden = false; fxUi.revive.textContent = "REDEPLOY IN " + Math.ceil(Math.max(0, playerDown)) + "s"; }
+        }
         // The collapse has played out: redeploy at the spawn point, weapon full.
         if (playerDown <= 0) {
           playerDown = 0;
+          deathCam = 0;
+          reviveAcc = 0;
+          window.__spCamOverride = null;
+          if (fxUi.revive) fxUi.revive.hidden = true;
+          playerFighter = S.fighter(playerCoreKey);
           if (player.reset) player.reset();
           if (window.__weapon && window.__weapon.reset) window.__weapon.reset();
         }
@@ -1095,8 +1209,358 @@
       return online.remoteOf(mesh);
     }
 
+    // ---- match feel, objectives and gadgets -------------------------------
+    // DOM overlays live here so index.html stays untouched: a round intro
+    // card, a series-end screen and a live stats sheet.
+    const fxUi = {};
+    function ensureUi() {
+      if (fxUi.ready) return;
+      fxUi.ready = true;
+      try {
+        if (!document.body || !document.body.appendChild) throw new Error("no dom");
+      } catch (err) {
+        fxUi.intro = fxUi.end = fxUi.stats = fxUi.revive = null;
+        return;
+      }
+      const make = (id, cls, html) => {
+        const node = document.createElement("div");
+        node.id = id;
+        node.className = cls;
+        node.hidden = true;
+        node.innerHTML = html;
+        document.body.appendChild(node);
+        return node;
+      };
+      try { fxUi.intro = make("match-intro", "sp-overlay", '<small id="mi-round">ROUND 1</small><b id="mi-core">AEGIS</b><i>FIGHT</i>'); }
+      catch (err) { fxUi.intro = null; }
+      if (!fxUi.intro || typeof fxUi.intro.querySelector !== "function") {
+        fxUi.intro = fxUi.end = fxUi.stats = fxUi.revive = null;
+        return;
+      }
+      fxUi.end = make("match-end", "sp-overlay sp-end",
+        '<small id="me-tag">SERIES</small><h2 id="me-title">VICTORY</h2>' +
+        '<p id="me-score">0 — 0</p><p id="me-note"></p>' +
+        '<button id="me-rematch">REMATCH</button><button id="me-lobby">BACK TO LOBBY</button>');
+      fxUi.stats = make("stats-panel", "sp-overlay sp-stats",
+        '<h2>LIVE STATS</h2><div id="stats-rows"></div><small>TAB TO CLOSE</small>');
+      fxUi.revive = make("revive-hint", "sp-revive", "");
+      const rm = fxUi.end.querySelector("#me-rematch");
+      const lb = fxUi.end.querySelector("#me-lobby");
+      if (rm) rm.addEventListener("click", () => { fxUi.end.hidden = true; startMatch(); });
+      if (lb) lb.addEventListener("click", () => {
+        fxUi.end.hidden = true;
+        window.__spGameStarted = false;
+        if (window.__menu && window.__menu.show) window.__menu.show();
+      });
+    }
+
+    let deaths = 0;
+    let playerKills = 0;
+    let killStreak = 0;
+    let bestStreak = 0;
+    let intro = 0;
+    let deathCam = 0;
+    let deathFrom = null;
+    let reviveAcc = 0;
+    let statsOpen = false;
+    let boost = 0;
+    let zoneAcc = 0;
+    let finisherFlash = 0;
+    let flags = null;
+    let caseMesh = null;
+    let carrying = false;
+
+    const flatDist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+
+    function introCard() {
+      ensureUi();
+      intro = 2.2;
+      if (!fxUi.intro) return;
+      const r = fxUi.intro.querySelector("#mi-round");
+      const c = fxUi.intro.querySelector("#mi-core");
+      const i = fxUi.intro.querySelector("i");
+      if (r) r.textContent = MODE ? MODE.rules.name : "ROUND " + round;
+      if (c) c.textContent = playerFighter.core.name;
+      if (i) i.textContent = round > 1 ? "ROUND " + round : "DEPLOY";
+      fxUi.intro.hidden = false;
+    }
+
+    function toggleStats() {
+      ensureUi();
+      if (!fxUi.stats) return;
+      statsOpen = !statsOpen;
+      fxUi.stats.hidden = !statsOpen;
+      if (statsOpen) {
+        const w = window.__weapon && window.__weapon.state ? window.__weapon.state() : null;
+        const acc = w && w.shots ? Math.round((w.hits / w.shots) * 100) : 0;
+        const p = window.__progress ? window.__progress.line() : null;
+        const rank = window.__hub ? window.__hub.readRank() : 0;
+        const rows = [
+          ["ELIMINATIONS", playerKills, "THIS MATCH"],
+          ["DEATHS", deaths, "THIS MATCH"],
+          ["ACCURACY", acc + "%", (w ? w.hits + "/" + w.shots : "—")],
+          ["STREAK", killStreak, "BEST " + bestStreak],
+          ["LEVEL", p ? p.level + " " + p.title : "—", p ? p.into + "/" + p.need + " XP" : ""],
+          ["RATING", String(rank), window.rankFor ? window.rankFor(rank) : ""],
+          ["MODE", MODE ? MODE.rules.short : "TDM", MODE ? MODE.rules.desc : ""],
+        ];
+        const box = fxUi.stats.querySelector("#stats-rows");
+        if (box) box.innerHTML = rows.map((r) =>
+          '<div class="srow"><b>' + r[0] + '</b><span>' + r[1] + '</span><em>' + r[2] + "</em></div>").join("");
+      }
+    }
+
+    function showMatchEnd(win) {
+      ensureUi();
+      if (!fxUi.end) return;
+      const t = fxUi.end.querySelector("#me-title");
+      const s = fxUi.end.querySelector("#me-score");
+      const n = fxUi.end.querySelector("#me-note");
+      const tag = fxUi.end.querySelector("#me-tag");
+      if (tag) tag.textContent = MODE ? MODE.rules.name : "SERIES";
+      if (t) t.textContent = win ? "VICTORY" : "DEFEAT";
+      if (s) s.textContent = roundsWon[TEAM_A] + " — " + roundsWon[TEAM_B];
+      if (n) {
+        const w = window.__weapon && window.__weapon.state ? window.__weapon.state() : null;
+        const acc = w && w.shots ? Math.round((w.hits / w.shots) * 100) : 0;
+        n.textContent = playerKills + " ELIMS · " + deaths + " DEATHS · " + acc + "% ACC · BEST STREAK " + bestStreak;
+      }
+      fxUi.end.hidden = false;
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+
+    function revivePlayer() {
+      playerFighter = S.fighter(playerCoreKey);
+      playerFighter.hp = 45;
+      playerFighter.shield = 0;
+      playerFighter.broken = true;
+      playerDown = 0;
+      reviveAcc = 0;
+      deathCam = 0;
+      window.__spCamOverride = null;
+      if (window.__weapon && window.__weapon.reset) window.__weapon.reset();
+      showToast("REVIVED — 45 HP");
+      paintHud();
+    }
+
+    // ---- abilities, finisher, camera --------------------------------------
+    function finisher() {
+      if (!started || playerDown > 0) return false;
+      const p = player.state.pos;
+      let best = null;
+      let bd = 2.8;
+      for (const bot of bots) {
+        if (!bot.alive || bot.benched || bot.team === TEAM_A) continue;
+        if (bot.fighter.hp / bot.fighter.maxHp > 0.3) continue;
+        const d = Math.hypot(bot.pos.x - p.x, bot.pos.z - p.z);
+        if (d < bd) { bd = d; best = bot; }
+      }
+      if (!best) { showToast("NO FINISHER TARGET"); return false; }
+      if (window.__spSlowmo) window.__spSlowmo(0.22, 0.7);
+      if (window.__fx) {
+        window.__fx.shardBurst(new BABYLON.Vector3(best.pos.x, best.pos.y + 1.1, best.pos.z), TEAM_HEX[best.team], 46);
+      }
+      best.finisher = 1;
+      finisherFlash = 1.2;
+      creditKill(best, TEAM_A, "YOU");
+      showToast("FINISHER — SHATTER DROP");
+      return true;
+    }
+
+    function boostPlayer(mult, secs) {
+      const lm = window.__loadout ? window.__loadout.mods() : null;
+      const base = playerFighter.core.speed * (lm ? lm.speed : 1);
+      if (player.setSpeedScale) player.setSpeedScale(base * (mult || 1.4));
+      boost = secs || 0.7;
+      return true;
+    }
+
+    function pulse() {
+      let marked = 0;
+      for (const bot of bots) {
+        if (!bot.alive || bot.benched || bot.team === TEAM_A) continue;
+        bot.marked = 4;
+        marked += 1;
+      }
+      showToast(marked ? "PULSE — " + marked + " MARKED" : "PULSE — NO CONTACTS");
+      return marked > 0;
+    }
+
+    // Killcam: from the killer's eyes for a beat, then a spectator orbit of the
+    // nearest living teammate until redeploy.
+    function updateFeel(dt) {
+      if (intro > 0) {
+        intro -= dt;
+        if (fxUi.intro) fxUi.intro.hidden = intro <= 0;
+      }
+      if (finisherFlash > 0) finisherFlash = Math.max(0, finisherFlash - dt);
+      if (boost > 0) {
+        boost -= dt;
+        if (boost <= 0) {
+          const lm = window.__loadout ? window.__loadout.mods() : null;
+          if (player.setSpeedScale) player.setSpeedScale(Math.max(SPEED_FLOOR, playerFighter.core.speed * (lm ? lm.speed : 1)));
+        }
+      }
+      for (const bot of bots) if (bot.marked > 0) bot.marked = Math.max(0, bot.marked - dt);
+      if (playerDown > 0) {
+        if (deathCam > 0) {
+          deathCam = Math.max(0, deathCam - dt);
+          if (deathFrom) {
+            window.__spCamOverride = {
+              pos: new BABYLON.Vector3(deathFrom.x, deathFrom.y + 1.5, deathFrom.z),
+              target: new BABYLON.Vector3(player.state.pos.x, player.state.pos.y + 1.2, player.state.pos.z),
+            };
+          }
+        } else {
+          const mate = bots.find((b) => b.alive && !b.benched && b.team === TEAM_A);
+          if (mate) {
+            window.__spCamOverride = {
+              pos: new BABYLON.Vector3(mate.pos.x - Math.sin(mate.yaw) * 3.4, mate.pos.y + 2.2, mate.pos.z - Math.cos(mate.yaw) * 3.4),
+              target: new BABYLON.Vector3(mate.pos.x, mate.pos.y + 1.3, mate.pos.z),
+            };
+          }
+        }
+      } else if (window.__spCamOverride) {
+        window.__spCamOverride = null;
+        if (fxUi.revive) fxUi.revive.hidden = true;
+      }
+    }
+
+    // ---- objectives --------------------------------------------------------
+    function teamMaterial(name, hex) {
+      const m = new BABYLON.StandardMaterial(name, scene);
+      m.emissiveColor = BABYLON.Color3.FromHexString(hex);
+      m.diffuseColor = BABYLON.Color3.Black();
+      m.disableLighting = true;
+      return m;
+    }
+
+    function makeFlag(name, hex, at) {
+      const root = new BABYLON.TransformNode(name, scene);
+      const pole = BABYLON.MeshBuilder.CreateCylinder(name + "Pole", { height: 2.4, diameter: 0.07 }, scene);
+      pole.parent = root;
+      pole.position.y = 1.2;
+      pole.isPickable = false;
+      pole.material = teamMaterial(name + "PoleMat", hex);
+      const cloth = BABYLON.MeshBuilder.CreateBox(name + "Cloth", { width: 0.7, height: 0.42, depth: 0.03 }, scene);
+      cloth.parent = root;
+      cloth.position.set(0.38, 2.0, 0);
+      cloth.isPickable = false;
+      cloth.material = teamMaterial(name + "ClothMat", hex);
+      root.position.copyFrom(at);
+      return { root, at: at.clone(), base: at.clone() };
+    }
+
+    function buildObjectives() {
+      if (flags) { flags.a.root.dispose(); flags.b.root.dispose(); flags = null; }
+      if (caseMesh) { caseMesh.dispose(); caseMesh = null; }
+      carrying = false;
+      if (!MODE) return;
+      const spawn = arena.spawn || new BABYLON.Vector3(0, 0, 12);
+      const baseA = new BABYLON.Vector3(spawn.x, 0.05, spawn.z);
+      const baseB = new BABYLON.Vector3(-spawn.x, 0.05, -spawn.z);
+      if (MODE.rules.flags) {
+        flags = { a: makeFlag("flagA", TEAM_HEX[TEAM_A], baseA), b: makeFlag("flagB", TEAM_HEX[TEAM_B], baseB), baseA, baseB };
+      }
+      if (MODE.rules.objective) {
+        caseMesh = BABYLON.MeshBuilder.CreateBox("extractCase", { width: 0.55, height: 0.4, depth: 0.35 }, scene);
+        caseMesh.position.set(0, 0.5, 0);
+        caseMesh.isPickable = false;
+        caseMesh.material = teamMaterial("extractCaseMat", "#f4d77a");
+      }
+    }
+
+    function updateObjectives(dt) {
+      if (!MODE || !started) return;
+      const p = player.state.pos;
+      // One mode tick drives the ring and the objective clock.
+      const m = MODE.tick(dt, { radius: Math.hypot(p.x, p.z) });
+      if (m.zone != null) {
+        zoneAcc += dt;
+        if (zoneAcc >= 0.5) {
+          zoneAcc = 0;
+          if (m.zoneDamage > 0) {
+            hurtPlayer(m.zoneDamage * 0.5, null, null);
+            for (const bot of bots) {
+              if (!bot.alive || Math.hypot(bot.pos.x, bot.pos.z) <= m.zone) continue;
+              const out = S.damage(bot.fighter, Math.round(m.zoneDamage * 0.35), { bypass: true });
+              if (out.killed) creditKill(bot, TEAM_B, "THE RING");
+            }
+          }
+        }
+        if (el.round) el.round.textContent = "RING " + Math.round(m.zone) + "m";
+      }
+      if (flags) {
+        if (!carrying) {
+          if (flatDist(p, flags.b.root.position) < 1.9 && flags.b.root.isEnabled()) {
+            carrying = true;
+            flags.b.root.setEnabled(false);
+            showToast("FLAG TAKEN — RETURN TO BASE");
+          }
+        } else {
+          flags.b.root.position.set(p.x, p.y + 1.2, p.z);
+          if (flatDist(p, flags.baseA) < 2.8) {
+            carrying = false;
+            flags.b.root.position.copyFrom(flags.baseB);
+            flags.b.root.setEnabled(true);
+            MODE.capture(TEAM_A);
+            score[TEAM_A] += 1;
+            showToast("FLAG CAPTURED — " + score[TEAM_A] + "/" + MODE.rules.target);
+            if (MODE.state().over) roundOver(TEAM_A); else paintHud();
+          }
+        }
+      }
+      if (caseMesh) {
+        if (flatDist(p, caseMesh.position) < 2.6) MODE.setObjectiveHolder(TEAM_A);
+        if (el.round && m.objective) {
+          el.round.textContent = "HOLD " + Math.min(30, Math.floor(m.objective.hold)) + "/30s";
+        }
+        if (m.banked) {
+          score[TEAM_A] += 1;
+          caseMesh.position.set(0, 0.5, 0);
+          showToast("CASE BANKED — " + score[TEAM_A] + "/" + MODE.rules.target);
+          if (MODE.state().over) roundOver(TEAM_A); else paintHud();
+        }
+      }
+    }
+
+    // Non-lethal gadget payloads (flash, EMP): no craters, no shrapnel.
+    function gadgetBlast(pos, radius, opts) {
+      const o = opts || {};
+      let touched = 0;
+      for (const bot of bots) {
+        if (!bot.alive || bot.team === TEAM_A) continue;
+        const d = BABYLON.Vector3.Distance(bot.pos, pos);
+        if (d > radius) continue;
+        touched += 1;
+        const k = 1 - d / radius;
+        if (o.shield) {
+          const out = S.damage(bot.fighter, Math.round(o.shield * k), { direct: false });
+          if (out.killed) creditKill(bot, TEAM_A, "YOU", new BABYLON.Vector3(0, 0, 0));
+        }
+        if (o.stumble) {
+          bot.stumble = Math.min(1.4, (bot.stumble || 0) + o.stumble * k);
+          bot.kneel = Math.max(bot.kneel || 0, 0.9 * k);
+          bot.flinch = Math.max(bot.flinch || 0, 0.3);
+        }
+      }
+      paintHud();
+      return touched;
+    }
+
+    // Match controls that are not movement: stats sheet and finisher.
+    addEventListener("keydown", (e) => {
+      if (e.repeat || window.__bindingKey) return;
+      const kb = window.__keys;
+      if ((kb ? kb.matches("stats", e) : e.code === "Tab") && window.__spGameStarted) {
+        e.preventDefault();
+        toggleStats();
+      }
+    });
+
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
+      gadgetBlast, finisher, boostPlayer, pulse, toggleStats,
       playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, propHit, killDir, setDrag,
       interact, healPlayer,
       setRounds: (n) => {

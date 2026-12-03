@@ -26,7 +26,7 @@
       label: "LOW",
       scale: 1.3, minScale: 1.15, maxScale: 1.9,
       env: 0, probe: 0,
-      ssao: false, ssr: false, dof: false,
+      ssao: false, ssr: false, dof: false, motionBlur: 0, heat: 0, shafts: 0,
       shadowQuality: 0, darkness: 0.42, bias: 0.0016, normalBias: 0.03,
       bloom: { weight: 0.2, threshold: 0.88, kernel: 32 },
       grain: 0, chromatic: 0, sharpen: 0.06, vignette: 1.1,
@@ -36,7 +36,7 @@
       label: "BALANCED",
       scale: 1, minScale: 0.88, maxScale: 1.5,
       env: 0.32, probe: 128,
-      ssao: true, ssr: false, dof: true,
+      ssao: true, ssr: false, dof: true, motionBlur: 0.32, heat: 0, shafts: 0,
       shadowQuality: 1, darkness: 0.35, bias: 0.0009, normalBias: 0.02,
       bloom: { weight: 0.34, threshold: 0.78, kernel: 48 },
       grain: 0.045, chromatic: 8, sharpen: 0.12, vignette: 1.35,
@@ -46,7 +46,7 @@
       label: "ULTRA",
       scale: 0.85, minScale: 0.8, maxScale: 1.25,
       env: 0.5, probe: 256,
-      ssao: true, ssr: true, dof: true,
+      ssao: true, ssr: true, dof: true, motionBlur: 0.6, heat: 0.7, shafts: 0.3,
       shadowQuality: 2, darkness: 0.32, bias: 0.0007, normalBias: 0.015,
       bloom: { weight: 0.42, threshold: 0.72, kernel: 64 },
       grain: 0.06, chromatic: 14, sharpen: 0.18, vignette: 1.45,
@@ -118,7 +118,9 @@
         probe = new BABYLON.ReflectionProbe("qualityProbe", size, scene);
         probe.position.set(0, 1.8, 0);
         probe.renderList = bakedMeshes.filter((m) => m.getTotalVertices && m.getTotalVertices() > 0
-          && m.isEnabled() && !/^(impact|fx|shard|chip)/i.test(m.name || ""));
+          // Water and its foam are left out: a mirror has no business baking
+          // its own reflection into the cube every surface samples.
+          && m.isEnabled() && !/^(impact|fx|shard|chip|isWater|isFoam)/i.test(m.name || ""));
         // Baked once: the map is static, so this is paid for on load, not per
         // frame. Dynamic lights still light moving things normally.
         if (BABYLON.RenderTargetTexture && BABYLON.RenderTargetTexture.REFRESHRATE_RENDER_ONCE != null) {
@@ -142,6 +144,9 @@
       scene.environmentIntensity = env;
       for (const material of scene.materials) {
         if (material instanceof BABYLON.PBRMaterial) {
+          // Materials can opt out: the water needs the whole reflection probe
+          // to read as water, even when the profile dims the fill for scenery.
+          if (material.metadata && material.metadata.keepEnv) continue;
           // The office and the arena both zero this on purpose so the blockout
           // read flat; the profile decides how much baked fill they receive.
           material.environmentIntensity = env;
@@ -213,8 +218,12 @@
       pipeline = null;
     }
 
+    // Settings overrides sit on top of the profile, so a player can keep ULTRA
+    // shadows but turn off heat haze and shafts.
+    let overrides = {};
+
     function buildPost() {
-      const q = p();
+      const q = Object.assign({}, p(), overrides);
       if (!BABYLON.DefaultRenderingPipeline) return;
       try {
         pipeline = new BABYLON.DefaultRenderingPipeline("quality", true, scene, cameras);
@@ -239,6 +248,77 @@
           pipeline.grainEnabled = true;
           pipeline.grain.intensity = q.grain;
           pipeline.grain.animated = true;
+        }
+        // Heat haze (ultra): a slow horizontal ripple over the frame, strongest
+        // at the horizon and gone at the feet.
+        if (q.heat > 0) {
+          try {
+            if (!BABYLON.Effect.ShadersStore.heatFragmentShader) {
+              BABYLON.Effect.ShadersStore.heatFragmentShader =
+                "precision highp float;\n" +
+                "varying vec2 vUV;\n" +
+                "uniform sampler2D textureSampler;\n" +
+                "uniform float time;\n" +
+                "uniform float strength;\n" +
+                "void main(void) {\n" +
+                "  vec2 uv = vUV;\n" +
+                "  float w = sin(uv.y * 80.0 + time * 2.1) * 0.0016 * strength * (1.0 - uv.y);\n" +
+                "  uv.x += w;\n" +
+                "  gl_FragColor = texture2D(textureSampler, uv);\n" +
+                "}";
+            }
+            const heat = new BABYLON.PostProcess("heat", "heat", ["time", "strength"], null, 1,
+              camera, BABYLON.Texture.BILINEAR_SAMPLINGMODE, engine, false);
+            heat.onApply = (effect) => {
+              effect.setFloat("time", performance.now() / 1000);
+              effect.setFloat("strength", q.heat);
+            };
+            pipeline.addPostProcess(heat);
+          } catch (err) { /* no post-process support: keep rendering */ }
+        }
+        // Screen-space sun shafts (ultra): 12 taps along the line back to the
+        // sun, only bright pixels contribute, so only sky and rim light streak.
+        if (q.shafts > 0) {
+          try {
+            if (!BABYLON.Effect.ShadersStore.godraysFragmentShader) {
+              BABYLON.Effect.ShadersStore.godraysFragmentShader =
+                "precision highp float;\n" +
+                "varying vec2 vUV;\n" +
+                "uniform sampler2D textureSampler;\n" +
+                "uniform vec2 sun;\n" +
+                "uniform float strength;\n" +
+                "void main(void) {\n" +
+                "  vec3 base = texture2D(textureSampler, vUV).rgb;\n" +
+                "  vec2 dir = vUV - sun;\n" +
+                "  vec3 acc = vec3(0.0);\n" +
+                "  float w = 1.0;\n" +
+                "  float sum = 0.0;\n" +
+                "  for (int i = 1; i <= 12; i++) {\n" +
+                "    float t = float(i) / 12.0;\n" +
+                "    vec3 c = texture2D(textureSampler, vUV - dir * t * 0.6).rgb;\n" +
+                "    float l = max(0.0, dot(c, vec3(0.299, 0.587, 0.114)) - 0.72);\n" +
+                "    acc += c * l * w;\n" +
+                "    sum += w;\n" +
+                "    w *= 0.92;\n" +
+                "  }\n" +
+                "  gl_FragColor = vec4(base + acc / max(sum, 1.0) * strength, 1.0);\n" +
+                "}";
+            }
+            const shafts = new BABYLON.PostProcess("godrays", "godrays", ["sun", "strength"], null, 1,
+              camera, BABYLON.Texture.BILINEAR_SAMPLINGMODE, engine, false);
+            shafts.onApply = (effect) => {
+              effect.setFloat2("sun", 0.5, 0.16);
+              effect.setFloat("strength", q.shafts);
+            };
+            pipeline.addPostProcess(shafts);
+          } catch (err) { /* no post-process support: keep rendering */ }
+        }
+        // Camera motion blur only: object-based smears the bots.
+        if (q.motionBlur > 0 && pipeline.motionBlur) {
+          pipeline.motionBlurEnabled = true;
+          pipeline.motionBlur.motionStrength = q.motionBlur;
+          pipeline.motionBlur.motionBlurSamples = 16;
+          pipeline.motionBlur.isObjectBased = false;
         }
         if (q.dof && pipeline.depthOfField) {
           // Depth of field is a looking-down-the-sights effect, not a permanent
@@ -377,6 +457,11 @@
         return apply(ORDER[(i + 1) % ORDER.length]);
       },
       set: (next) => apply(next),
+      setOptions: (o) => {
+        overrides = Object.assign({}, overrides, o || {});
+        apply(name);
+        return state();
+      },
       aim,
       update: adapt,
       label: () => p().label,

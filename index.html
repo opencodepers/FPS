@@ -149,6 +149,7 @@
 </style>
   <link rel="stylesheet" href="css/menu.css?v=7">
   <link rel="stylesheet" href="css/lobby.css?v=1">
+  <link rel="stylesheet" href="css/hub.css?v=6">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -228,6 +229,7 @@
       </div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
       <button id="sp-duel" class="sp-secondary" disabled>DUEL 1V1 · NO BOTS</button>
+      <a class="sp-secondary sp-demo-link" href="?map=island">PLAY · ISLAND RESORT ↗</a>
       <a class="sp-secondary sp-demo-link" href="demo.html" target="_blank" rel="noopener">TEST DEMO MAP · NAMAQUALAND ↗</a>
       <div class="sp-play-note" id="sp-room-note">PLAYING ON <b>MAIN</b></div>
     </div>
@@ -322,6 +324,8 @@
     <small>SHATTER SLING</small>
     <h2>PAUSED</h2>
     <button id="sp-resume" class="sp-primary">RETURN TO GAME</button>
+    <button id="sp-career" class="sp-secondary">CAREER &middot; SEASON &middot; H</button>
+    <button id="sp-settings" class="sp-secondary">SETTINGS &middot; GRAPHICS &middot; AUDIO</button>
     <button id="sp-main-menu" class="sp-secondary">MAIN MENU</button>
   </div>
 </div>
@@ -336,11 +340,14 @@
     <div>FPS <span id="mFps">60</span></div>
     <div>SLOT <span id="wname">RIFLE</span></div>
     <div>AMMO <span id="ammo">30 / 30</span></div>
+    <div>LVL <span id="mLevel">1</span></div>
+    <div>XP <span id="mXp">0/150</span></div>
+    <div>DAILY <span id="mDaily">–</span></div>
   </div>
   <div class="meta"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
   <div class="keys">
     <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> WALK &middot; <kbd>SHIFT</kbd> SPRINT<br>
-    <kbd>SPACE</kbd> JUMP &middot; <kbd>T</kbd> RESET &middot; <kbd>R</kbd> CARRY / THROW &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
+    <kbd>SPACE</kbd> JUMP &middot; <kbd>CTRL</kbd> SLIDE &middot; <kbd>T</kbd> RESET &middot; <kbd>R</kbd> CARRY / THROW &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
     <kbd>F</kbd> + <kbd>LMB</kbd> SHOOT &middot; <kbd>Q</kbd> SHARD SHOT<br>
     MOUSE LOOK &middot; <kbd>ESC</kbd> RELEASE
   </div>
@@ -367,13 +374,14 @@
 <div id="dmg-vig"></div>
 <div id="hitmark"></div>
 <div id="toast"></div>
-<div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; 1-4 SWITCH &middot; E DRAG BODY &middot; M MUTES</div>
+<div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; 1-4 SWITCH &middot; G GRENADE TYPE &middot; X ABILITY &middot; B FINISHER &middot; TAB STATS &middot; E DRAG BODY &middot; M MUTES</div>
 <div id="draghint">HOLD E &mdash; DRAG BODY</div>
 <div id="pickuphint">E &mdash; TAKE</div>
 <div id="slots"><i>1 RIFLE</i><i>2 PISTOL</i><i>3 KNIFE</i><i>4 GRENADE</i></div>
 <div id="mp-status"></div>
 <div id="killfeed"></div>
 <div id="duel-status"></div>
+<div id="pad-status" class="pad-hide" aria-live="polite">GAMEPAD CONNECTED</div>
 <div id="hint" class="hidden">CLICK TO LOOK</div>
 <div id="status">LOADING ARENA&hellip;</div>
 
@@ -383,7 +391,8 @@
 <script src="js/world.js?v=3"></script>
 <script src="js/destruction.js?v=1"></script>
 <script src="js/office.js?v=1"></script>
-<script src="js/controller.js?v=18"></script>
+<script src="js/island.js?v=7"></script>
+<script src="js/controller.js?v=20"></script>
 <script src="js/animations.js?v=28"></script>
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=6"></script>
@@ -393,15 +402,27 @@
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=2"></script>
-<script src="js/battle.js?v=18"></script>
+<script src="js/battle.js?v=24"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=10"></script>
-<script src="js/weapon.js?v=13"></script>
+<script src="js/weapon.js?v=23"></script>
 <script src="js/grab.js?v=4"></script>
-<script src="js/quality.js?v=1"></script>
-<script src="js/main.js?v=94"></script>
+<script src="js/quality.js?v=4"></script>
+<script src="js/tracks.js?v=3"></script>
+<script src="js/progress.js?v=1"></script>
+<script src="js/operators.js?v=1"></script>
+<script src="js/battlepass.js?v=1"></script>
+<script src="js/modes.js?v=1"></script>
+<script src="js/gadgets.js?v=1"></script>
+<script src="js/ai-roles.js?v=1"></script>
+<script src="js/weapon-style.js?v=1"></script>
+<script src="js/hub.js?v=6"></script>
+<script src="js/settings.js?v=2"></script>
+<script src="js/gamepad.js?v=2"></script>
+<script src="js/keybinds.js?v=3"></script>
+<script src="js/main.js?v=106"></script>
 <script src="js/menu.js?v=9"></script>
 </body>
 </html>

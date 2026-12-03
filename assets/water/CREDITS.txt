@@ -1,0 +1,8 @@
+waterbump.png
+  Source:  Babylon.js playground textures (assets.babylonjs.com/textures/waterbump.png)
+  Project: Babylon.js, https://www.babylonjs.com
+  License: Apache License 2.0
+  Use:     tiled as the island's water ripple normal map (js/island.js)
+
+Sea foam and the water colour/opacity gradients are generated at runtime in
+js/island.js; no other files here.

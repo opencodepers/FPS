@@ -1,0 +1,362 @@
+// The career hub: one overlay with four tabs — CAREER (level, stats,
+// achievements), PASS (twenty claimable tiers), ARMOURY (operators, weapon
+// skins, collections) and MODES (the mode picker). It only renders and calls
+// back; the game modules own the state.
+(() => {
+  "use strict";
+
+  const RANK_KEY = "shatter.rank.v1";
+
+  function readRank() {
+    try { return Number(localStorage.getItem(RANK_KEY) || 0) || 0; } catch (e) { return 0; }
+  }
+  function writeRank(points) {
+    try { localStorage.setItem(RANK_KEY, String(points)); } catch (e) { /* ignore */ }
+  }
+
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
+
+  function create(opts) {
+    const o = opts || {};
+    const progress = o.progress || null;
+    const pass = o.pass || null;
+    const loadout = o.loadout || null;
+    const onMode = o.onMode || (() => {});
+    const onEquip = o.onEquip || (() => {});
+    const settings = o.settings || null;
+    const keys = o.keys || null;
+    let binding = null;
+
+    let tab = "career";
+    let root = document.getElementById("hub");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "hub";
+      root.hidden = true;
+      root.innerHTML =
+        '<div class="hub-panel" role="dialog" aria-label="Career">' +
+        '<header><b>SHATTER SLING</b><span id="hub-title">CAREER</span><button id="hub-close" aria-label="Close">&times;</button></header>' +
+        '<nav id="hub-tabs">' +
+        '<button data-tab="career" class="is-on">CAREER</button>' +
+        '<button data-tab="pass">SEASON</button>' +
+        '<button data-tab="armoury">ARMOURY</button>' +
+        '<button data-tab="modes">MODES</button>' +
+        '<button data-tab="settings">SETTINGS</button>' +
+        "</nav><section id=\"hub-body\"></section></div>";
+      document.body.appendChild(root);
+    }
+    const body = root.querySelector("#hub-body");
+    const title = root.querySelector("#hub-title");
+
+    function careerView() {
+      if (!progress) return "<p class=\"hub-empty\">NO CAREER DATA</p>";
+      const c = progress.line();
+      const rank = readRank();
+      const ach = (progress.ACHIEVEMENTS || []).map((a) => {
+        const got = c.achievements.indexOf(a.id) >= 0;
+        return '<li class="' + (got ? "on" : "") + '">' + (got ? "✓ " : "· ") + esc(a.label) + "</li>";
+      }).join("");
+      const mastery = Object.keys(c.masters).map((w) => {
+        const m = c.masters[w];
+        return "<li><b>" + esc(w.toUpperCase()) + "</b><span>" + m.kills + " KILLS · " + m.heads + " HEAD</span></li>";
+      }).join("");
+      return (
+        '<div class="hub-hero"><div class="hub-lvl">' + c.level + '</div><div><b>' + esc(c.title) + "</b>" +
+        "<span>" + c.into + " / " + c.need + " XP TO LEVEL " + (c.level + 1) + "</span>" +
+        '<i class="hub-bar"><u style="width:' + Math.round((c.into / c.need) * 100) + '%"></u></i></div></div>' +
+        '<div class="hub-cols"><div><h3>STATS</h3><ul class="hub-kv">' +
+        "<li><b>ELIMINATIONS</b><span>" + c.kills + "</span></li>" +
+        "<li><b>HEADSHOTS</b><span>" + c.heads + "</span></li>" +
+        "<li><b>MATCHES</b><span>" + c.matches + "</span></li>" +
+        "<li><b>WINS</b><span>" + c.wins + "</span></li>" +
+        "<li><b>RATING</b><span>" + rank + " · " + esc(window.rankFor ? window.rankFor(rank) : "BRONZE") + "</span></li>" +
+        "<li><b>DAILY</b><span>" + esc(c.daily.label) + " · " + c.daily.progress + "/" + c.daily.goal + "</span></li>" +
+        '</ul><h3>MASTERY</h3><ul class="hub-kv">' + mastery + "</ul></div>" +
+        "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul></div></div>"
+      );
+    }
+
+    function passView() {
+      if (!pass) return "<p class=\"hub-empty\">NO SEASON DATA</p>";
+      const p = pass.progress();
+      const claimable = pass.claimable().map((r) => r.id);
+      const rewards = (pass.REWARDS || []).map((r) => {
+        const claimed = pass.claimed().indexOf(r.id) >= 0;
+        const open = r.tier <= p.tier;
+        const canClaim = claimable.indexOf(r.id) >= 0;
+        return '<li class="hub-reward ' + (claimed ? "claimed" : open ? "open" : "locked") + '">' +
+          '<b>T' + r.tier + "</b><span>" + esc(r.label) + "</span>" +
+          (claimed ? "<em>CLAIMED</em>" : canClaim ? '<button data-claim="' + r.id + '">CLAIM</button>' : "<em>LOCKED</em>") +
+          "</li>";
+      }).join("");
+      return (
+        '<div class="hub-hero"><div class="hub-lvl">' + p.tier + '</div><div><b>SEASON ' + (p.prestige + 1) + " · TIER " + p.tier + "/" + p.max + "</b>" +
+        "<span>" + p.into + " / " + p.need + " XP TO THE NEXT TIER · " + p.shards + " SHARDS</span>" +
+        '<i class="hub-bar"><u style="width:' + Math.round((p.into / p.need) * 100) + '%"></u></i></div></div>' +
+        '<ul class="hub-pass">' + rewards + "</ul>" +
+        (p.tier >= p.max ? '<button class="hub-primary" data-prestige="1">PRESTIGE</button>' : "")
+      );
+    }
+
+    function armouryView() {
+      if (!loadout) return "<p class=\"hub-empty\">NO ARMOURY DATA</p>";
+      const op = loadout.operator();
+      const ops = loadout.operators().map((x) => {
+        const owned = loadout.state().owned.operators.indexOf(x.id) >= 0;
+        return '<button class="hub-card ' + (x.id === op.id ? "is-on" : "") + '" data-op="' + x.id + '" ' + (owned ? "" : "disabled") + ">" +
+          "<b>" + esc(x.name) + "</b><small>" + esc(x.role) + "</small><span>" + esc(x.blurb) + "</span>" +
+          "<em>" + (owned ? "EQUIP" : "LVL " + x.unlock) + "</em></button>";
+      }).join("");
+      const skins = ["rifle", "pistol", "knife"].map((slot) => {
+        const list = loadout.skinsFor(slot).map((s) => {
+          const owned = loadout.ownsSkin(slot, s.id);
+          const active = loadout.skinFor(slot).id === s.id;
+          return '<button class="hub-skin ' + (active ? "is-on" : "") + '" data-skin="' + slot + ":" + s.id + '" ' + (owned ? "" : "disabled") + ">" +
+            '<i style="background:' + esc(s.palette.body) + ";box-shadow:inset 0 -6px 0 " + esc(s.palette.accent) + '"></i>' +
+            "<b>" + esc(s.name) + "</b></button>";
+        }).join("");
+        return "<h3>" + esc(slot.toUpperCase()) + "</h3><div class=\"hub-skins\">" + list + "</div>";
+      }).join("");
+      let gun = "ar";
+      try { gun = localStorage.getItem("shatter.gun") || "ar"; } catch (e) { /* ignore */ }
+      const primaries = (window.SP_WEAPON_VARIANTS || []).map((v) =>
+        '<button class="hub-card ' + (v.id === gun ? "is-on" : "") + '" data-gun="' + v.id + '">' +
+        "<b>" + esc(v.name) + "</b><small>" + esc(v.label) + "</small>" +
+        "<span>" + v.ammo + " RND · " + v.damage + " DMG · " + esc(String(v.rate)) + "s</span>" +
+        "<em>" + (v.auto ? "AUTO" : "SEMI") + "</em></button>"
+      ).join("");
+      const sets = loadout.collectionProgress().map((c) =>
+        '<li><b>' + esc(c.name) + "</b><span>" + c.have + "/" + c.total + " · " + esc(c.bonus) + "</span></li>").join("");
+      return (
+        '<p class="hub-note">PRIMARY APPLIES ON THE NEXT MATCH.</p><div class="hub-ops">' + primaries + "</div>" +
+        '<h3>OPERATORS</h3><div class="hub-ops">' + ops + "</div>" +
+        '<h3>SKINS</h3><div class="hub-skinwrap">' + skins + "</div>" +
+        '<h3>COLLECTIONS</h3><ul class="hub-kv">' + sets + "</ul>"
+      );
+    }
+
+    function modesView() {
+      const modes = window.SP_MODES || {};
+      const order = window.SP_MODE_ORDER || Object.keys(modes);
+      let current = "tdm";
+      try { current = localStorage.getItem("shatter.mode") || "tdm"; } catch (e) { /* ignore */ }
+      const list = order.map((id) => {
+        const m = modes[id];
+        if (!m) return "";
+        return '<button class="hub-card ' + (id === current ? "is-on" : "") + '" data-mode="' + id + '">' +
+          "<b>" + esc(m.name) + "</b><small>" + esc(m.short) + "</small><span>" + esc(m.desc) + "</span>" +
+          "<em>" + (m.dummies ? "PRACTICE" : m.respawn === Infinity ? "NO RESPAWN" : "RESPAWN " + m.respawn + "s") + "</em></button>";
+      }).join("");
+      return '<p class="hub-note">MODES APPLY WHEN YOU DEPLOY FROM THE LOBBY.</p><div class="hub-ops">' + list + "</div>";
+    }
+
+    function keybindRows() {
+      if (!keys) return '<p class="hub-empty">NO KEYBIND DATA</p>';
+      const map = keys.get();
+      const note = '<p class="hub-note">CLICK REBIND, THEN PRESS A KEY OR A MOUSE BUTTON. ESC CANCELS, CTRL+Z TAKES BACK A RECENT CHANGE.</p>';
+      let group = "";
+      return note + keys.actions().map((a) => {
+        let head = "";
+        if (a.group !== group) { group = a.group; head = '<h4 class="set-sub">' + group + "</h4>"; }
+        const code = map[a.id];
+        const active = binding === a.id;
+        return head + '<div class="set-row"><b>' + esc(a.label) + '</b><span class="set-code' + (code ? "" : " off") + '">' +
+          (active ? "PRESS A KEY" : esc(keys.label(code))) +
+          '</span><button class="set-toggle' + (active ? " on" : "") + '" data-bind="' + a.id + '">' + (active ? "..." : "REBIND") + "</button></div>";
+      }).join("");
+    }
+
+    function settingsView() {
+      if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
+      const s = settings.get();
+      const seg = '<div class="set-seg">' + ["auto", "low", "balanced", "ultra"].map((q) =>
+        '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '">' + q.toUpperCase() + "</button>").join("") + "</div>";
+      const toggle = (key, label) =>
+        '<div class="set-row"><b>' + label + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
+      const range = (key, min, max, step, label, show) =>
+        '<label class="set-row"><b>' + label + '</b><input type="range" data-range="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + s[key] + '"><em>' + show(s[key]) + "</em></label>";
+      return (
+        '<p class="hub-note">SAVED ON THIS DEVICE. GRAPHICS CHANGES APPLY IMMEDIATELY.</p>' +
+        '<div class="set-group"><h3>GRAPHICS</h3>' +
+        '<div class="set-row"><b>QUALITY PRESET</b>' + seg + "</div>" +
+        toggle("motionBlur", "MOTION BLUR") +
+        toggle("shafts", "SUN SHAFTS") +
+        toggle("heat", "HEAT HAZE") +
+        "</div>" +
+        '<div class="set-group"><h3>AUDIO</h3>' +
+        range("volume", 0, 1, 0.05, "MASTER VOLUME", (v) => Math.round(v * 100) + "%") +
+        range("sfx", 0, 1, 0.05, "EFFECTS", (v) => Math.round(v * 100) + "%") +
+        range("music", 0, 1, 0.05, "MUSIC", (v) => Math.round(v * 100) + "%") +
+        toggle("muted", "MUTE ALL") +
+        "</div>" +
+        '<div class="set-group"><h3>CONTROLS</h3>' +
+        range("sensitivity", 0.2, 3, 0.05, "MOUSE SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
+        range("adsSensitivity", 0.3, 2, 0.05, "ADS SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
+        toggle("invertY", "INVERT LOOK") +
+        "</div>" +
+        '<div class="set-group"><h3>KEYBINDS</h3>' + keybindRows() +
+        '<div class="set-actions">' +
+        '<button class="set-toggle' + (keys && keys.canUndo() ? " on" : "") + '" data-undo-keys="1"' + (keys && keys.canUndo() ? "" : " disabled") + '>UNDO (CTRL+Z)</button>' +
+        '<button class="hub-primary" data-reset-keys="1">RESET KEYS TO DEFAULTS</button>' +
+        "</div></div>" +
+        '<div class="set-group"><h3>GAMEPAD</h3>' +
+        (() => {
+          const pads = window.__gamepads;
+          const on = !!(pads && pads.connected && pads.connected());
+          return '<p class="set-status ' + (on ? "on" : "off") + '">' + (on ? "GAMEPAD CONNECTED" : "NO GAMEPAD DETECTED") + "</p>";
+        })() +
+        range("padSensitivity", 0.3, 2.5, 0.05, "STICK SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
+        range("padDeadzone", 0.05, 0.4, 0.01, "STICK DEADZONE", (v) => Number(v).toFixed(2)) +
+        range("padTrigger", 0.1, 0.8, 0.05, "TRIGGER THRESHOLD", (v) => Number(v).toFixed(2)) +
+        '<p class="hub-note">A JUMP \u00b7 B SLIDE \u00b7 X ABILITY \u00b7 Y GRENADE \u00b7 LB SHARD \u00b7 RB FINISHER \u00b7 RT FIRE \u00b7 LT AIM \u00b7 STICKS MOVE/LOOK \u00b7 D-PAD SLOTS \u00b7 BACK STATS.</p></div>' +
+        '<div class="set-group"><h3>INTERFACE</h3>' +
+        range("hudOpacity", 0.25, 1, 0.05, "HUD OPACITY", (v) => Math.round(v * 100) + "%") +
+        "</div>" +
+        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>'
+      );
+    }
+
+    function render() {
+      title.textContent = tab.toUpperCase();
+      root.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("is-on", b.dataset.tab === tab));
+      body.innerHTML = tab === "career" ? careerView()
+        : tab === "pass" ? passView()
+        : tab === "armoury" ? armouryView()
+        : tab === "settings" ? settingsView()
+        : modesView();
+    }
+
+    function open(next) {
+      if (next) tab = next;
+      render();
+      root.hidden = false;
+      document.body.classList.add("hub-open");
+      if (document.pointerLockElement) document.exitPointerLock();
+    }
+    function close() {
+      root.hidden = true;
+      document.body.classList.remove("hub-open");
+      // Never leave the game deaf because a bind capture was abandoned.
+      binding = null;
+      window.__bindingKey = null;
+    }
+    const isOpen = () => !root.hidden;
+
+    root.addEventListener("click", (e) => {
+      const t = e.target;
+      if (t.closest("#hub-close")) return close();
+      if (t === root) return close();
+      const tabBtn = t.closest("[data-tab]");
+      if (tabBtn) { tab = tabBtn.dataset.tab; return render(); }
+      const claim = t.closest("[data-claim]");
+      if (claim && pass) {
+        const r = pass.claim(claim.dataset.claim);
+        if (r && r.kind === "operator" && loadout) loadout.unlockOperator(r.operator);
+        if (r && r.kind === "skin" && loadout) loadout.unlockSkin(r.slot, r.skin);
+        if (r && onEquip) onEquip(r);
+        return render();
+      }
+      const prestige = t.closest("[data-prestige]");
+      if (prestige && pass) { pass.prestige(); return render(); }
+      const op = t.closest("[data-op]");
+      if (op && loadout) { if (loadout.setOperator(op.dataset.op)) onEquip({ kind: "operator", operator: op.dataset.op }); return render(); }
+      const skin = t.closest("[data-skin]");
+      if (skin && loadout) {
+        const [slot, id] = skin.dataset.skin.split(":");
+        if (loadout.setSkin(slot, id)) onEquip({ kind: "skin", slot, skin: id });
+        return render();
+      }
+      const bindBtn = t.closest("[data-bind]");
+      if (bindBtn && keys) {
+        binding = bindBtn.dataset.bind;
+        window.__bindingKey = binding;
+        return render();
+      }
+      const resetKeys = t.closest("[data-reset-keys]");
+      if (resetKeys && keys) { keys.reset(); return render(); }
+      const undoKeys = t.closest("[data-undo-keys]");
+      if (undoKeys && keys) { keys.undo(); tab = "settings"; return render(); }
+      const qualityBtn = t.closest("[data-quality]");
+      if (qualityBtn && settings) { settings.set("quality", qualityBtn.dataset.quality); return render(); }
+      const toggle = t.closest("[data-toggle]");
+      if (toggle && settings) { settings.set(toggle.dataset.toggle, !settings.get()[toggle.dataset.toggle]); return render(); }
+      const reset = t.closest("[data-reset]");
+      if (reset && settings) { settings.reset(); return render(); }
+      const gun = t.closest("[data-gun]");
+      if (gun) {
+        try { localStorage.setItem("shatter.gun", gun.dataset.gun); } catch (err) { /* ignore */ }
+        setTimeout(() => location.reload(), 300);
+        return render();
+      }
+      const mode = t.closest("[data-mode]");
+      if (mode) {
+        try { localStorage.setItem("shatter.mode", mode.dataset.mode); } catch (err) { /* ignore */ }
+        window.__spModeId = mode.dataset.mode;
+        onMode(mode.dataset.mode);
+        return render();
+      }
+    });
+
+    // Key capture runs in the capture phase and swallows the event, so the game
+    // never sees a key that is only being assigned.
+    addEventListener("keydown", (e) => {
+      if (!binding) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.code !== "Escape" && e.code !== "F5") {
+        if (keys) keys.set(binding, e.code);
+      }
+      binding = null;
+      window.__bindingKey = null;
+      render();
+    }, true);
+
+    // Mouse buttons are bindable too: capture the click before the game sees it.
+    addEventListener("mousedown", (e) => {
+      if (!binding) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (keys) keys.set(binding, "Mouse" + e.button);
+      binding = null;
+      window.__bindingKey = null;
+      render();
+    }, true);
+
+    // Sliders update live without re-rendering (so the thumb does not jump).
+    root.addEventListener("input", (e) => {
+      const r = e.target.closest && e.target.closest("[data-range]");
+      if (!r || !settings) return;
+      settings.set(r.dataset.range, Number(r.value));
+      const out = r.parentElement && r.parentElement.querySelector("em");
+      if (out) {
+        const v = Number(r.value);
+        out.textContent = r.dataset.range === "sensitivity"
+          ? v.toFixed(2) + "x"
+          : Math.round(v * 100) + "%";
+      }
+    });
+
+    addEventListener("keydown", (e) => {
+      if (e.code === "KeyH" && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        // In the lobby only: mid-match H stays free for the game.
+        if (!window.__spInMatch) { e.preventDefault(); isOpen() ? close() : open(); }
+      }
+      // O jumps straight to settings, which is what most lobby visits want.
+      if (e.code === "KeyO" && !window.__spInMatch && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        e.preventDefault();
+        open("settings");
+      }
+      // Ctrl+Z undoes a recently captured binding; the capture listener above
+      // already consumed keys while one is being assigned.
+      if ((e.ctrlKey || e.metaKey) && e.code === "KeyZ" && isOpen() && !binding && keys) {
+        e.preventDefault();
+        if (keys.undo()) { tab = "settings"; render(); }
+      }
+      if (e.code === "Escape" && isOpen()) close();
+    });
+
+    return { open, close, toggle: () => (isOpen() ? close() : open()), refresh: render, isOpen, readRank, writeRank };
+  }
+
+  window.createHub = create;
+})();

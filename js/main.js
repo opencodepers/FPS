@@ -43,9 +43,54 @@
   const feel = window.createJuice ? window.createJuice(scene, camera) : null;
   // One audio bus for shots, impacts, footsteps, blasts and hit feedback.
   const audio = window.createAudio ? window.createAudio(scene, camera) : null;
+  // Ground evidence: footprints, bullet divots, slide scuffs and blast scorch.
+  // Pooled and shared, so the weapon and the loop never allocate a decal.
+  const tracks = window.createTracks ? window.createTracks(scene) : null;
+  // Career: XP, levels, mastery and the daily objective. It owns its own save;
+  // the weapon and battle modules report to it through window.__progress.
+  const progress = window.createProgress ? window.createProgress() : null;
+  window.__progress = progress;
+  // Loadout (operator, skins, collections) and the season pass ride on top of
+  // the career; the hub and the weapon read the same objects.
+  const loadout = window.createLoadout ? window.createLoadout() : null;
+  window.__loadout = loadout;
+  // Input map: the hub, the match and the weapon all read this one table.
+  const keybinds = window.createKeybinds ? window.createKeybinds() : null;
+  window.__keys = keybinds;
+  // Gamepad polling is DOM-only; it merges into the same command as the keys.
+  const gamepads = window.createGamepad ? window.createGamepad() : null;
+  window.__gamepads = gamepads;
+  let modeInit = "tdm";
+  try { modeInit = localStorage.getItem("shatter.mode") || "tdm"; } catch (e) { /* storage off */ }
+  window.__spModeId = modeInit;
+  const seasonPass = window.createSeasonPass
+    ? window.createSeasonPass({ xp: () => (progress ? progress.line().xp : 0) })
+    : null;
+  window.__seasonPass = seasonPass;
+  addEventListener("pointerlockchange", () => {
+    window.__spInMatch = document.pointerLockElement === document.querySelector("canvas");
+  });
+  if (progress) {
+    const toastEl = document.getElementById("toast");
+    const flash = (text) => {
+      if (!toastEl) return;
+      toastEl.textContent = text;
+      toastEl.classList.add("on", "big");
+      setTimeout(() => { toastEl.classList.remove("on", "big"); }, 2400);
+    };
+    progress.on("level", (e) => {
+      flash("LEVEL " + e.level + " \u2014 " + e.title);
+      // Operators unlock on level; the armoury picks them up on the next open.
+      if (loadout) for (const op of loadout.operators()) if (e.level >= op.unlock) loadout.unlockOperator(op.id);
+    });
+    progress.on("achievement", (e) => flash(e.label));
+  }
+  // The hub is built after the quality pipeline and settings exist, so its
+  // SETTINGS tab can read and write them directly.
   window.__fx = fx;
   window.__juice = feel;
   window.__audio = audio;
+  window.__tracks = tracks;
 
   // Post-processing moved to js/quality.js: one graded pipeline shared by
   // three quality profiles instead of a fixed bloom + vignette chain.
@@ -81,13 +126,41 @@
     : null;
   window.__quality = quality;
 
+  // Settings own the quality profile/effects, the master bus, mouse look and
+  // the HUD opacity. apply() is safe before the player exists.
+  const settings = window.createSettings ? window.createSettings() : null;
+  window.__settings = settings;
+  if (settings) settings.apply();
+  const hub = window.createHub
+    ? window.createHub({
+        progress, pass: seasonPass, loadout, settings, keys: keybinds,
+        onMode: (id) => {
+          window.__spModeId = id;
+          if (window.__spInMatch) return;
+          // The match reads its mode once, so deploy into the new one.
+          setTimeout(() => location.reload(), 350);
+        },
+        onEquip: () => { if (window.__applyLoadout) window.__applyLoadout(); },
+      })
+    : null;
+  window.__hub = hub;
+  const careerBtn = document.getElementById("sp-career");
+  if (careerBtn && hub) careerBtn.addEventListener("click", () => hub.open("career"));
+  const settingsBtn = document.getElementById("sp-settings");
+  if (settingsBtn && hub) settingsBtn.addEventListener("click", () => hub.open("settings"));
+
   // ---------------------------------------------------------------- arena
-  // The office building is the default map; ?map=arena brings the blockout test
-  // arena back. Both return the same contract, so nothing below cares which is up.
-  const useOffice = !/[?&]map=arena/.test(location.search) && !!window.Office;
-  const arena = useOffice
-    ? window.Office.build(scene, { fx, audio })
-    : window.Arena.build(scene);
+  // Maps all return the same contract (colliders, slopes, meshes, spawn, bounds),
+  // so nothing below cares which is up. The office building is the default;
+  // ?map=island is the outdoor resort, ?map=arena the blockout test arena.
+  const MAPS = { office: window.Office, island: window.Island, arena: window.Arena };
+  const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
+  const mapName = MAPS[wanted] ? wanted : (MAPS.office ? "office" : "arena");
+  const arena = MAPS[mapName].build(scene, { fx, audio });
+  window.__map = mapName;
+  // Anything that needs to know where the sea surface is (bullet splashes) reads
+  // this instead of hard-coding a height per map.
+  window.__waterY = arena.water ? arena.water.y : null;
   // Only solid, meaningful pieces cast. Rails, balusters, nosings, trim and the
   // lamp are thin decorations: they used to add ~40 draws to the shadow pass
   // every frame for shadows nobody can see. Everything static is also frozen
@@ -126,21 +199,37 @@
   }
 
   // ---------------------------------------------------------------- input
+  // Every action comes from js/keybinds.js, so SETTINGS can remap it. While a
+  // binding is being captured the game ignores the keyboard.
   const keys = new Set();
   let jumpQueued = false;
+  const held = (action, fallback) => {
+    if (window.__bindingKey) return false;
+    const list = keybinds ? keybinds.codes(action) : [];
+    if (list && list.length) return list.some((c) => keys.has(c));
+    return typeof fallback === "string" && keys.has(fallback);
+  };
+  const eventCode = (e) => (typeof e.code === "string" && e.code)
+    || (typeof e.button === "number" ? "Mouse" + e.button : "");
+  const pressed = (action, e, fallback) => {
+    if (window.__bindingKey) return false;
+    if (keybinds) return keybinds.matches(action, e);
+    return eventCode(e) === fallback;
+  };
   addEventListener("keydown", (e) => {
+    if (window.__bindingKey) return;
     if (["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.code)) e.preventDefault();
     keys.add(e.code);
-    if (e.code === "Space" && !e.repeat) jumpQueued = true;
+    if (pressed("jump", e, "Space") && !e.repeat) jumpQueued = true;
     // R is carry/fling now (js/grab.js); reset moved to T.
-    if (e.code === "KeyT" && window.__player) {
+    if (pressed("reset", e, "KeyT") && window.__player) {
       window.__player.reset();
       if (window.__weapon) window.__weapon.reset();
     }
-    if (e.code === "KeyU" && window.__player && window.__player.nextCamera) window.__player.nextCamera();
-    if (e.code === "KeyV" && window.__player && window.__player.swapShoulder) window.__player.swapShoulder();
-    if (e.code === "KeyE" && window.__battle) window.__battle.interact();
-    if (e.code === "KeyG" && !e.repeat && quality) {
+    if (pressed("camera", e, "KeyU") && window.__player && window.__player.nextCamera) window.__player.nextCamera();
+    if (pressed("shoulder", e, "KeyV") && window.__player && window.__player.swapShoulder) window.__player.swapShoulder();
+    if (pressed("interact", e, "KeyE") && window.__battle) window.__battle.interact();
+    if (pressed("quality", e, "KeyG") && !e.repeat && quality) {
       const label = quality.label();
       quality.cycle();
       const toast = document.getElementById("toast");
@@ -152,7 +241,7 @@
         setTimeout(() => toast.classList.remove("on"), 1200);
       }
     }
-    if (e.code === "KeyM" && !e.repeat && audio) {
+    if (pressed("mute", e, "KeyM") && !e.repeat && audio) {
       const off = audio.toggleMute();
       const toast = document.getElementById("toast");
       if (toast) {
@@ -166,7 +255,7 @@
   });
   addEventListener("keyup", (e) => {
     keys.delete(e.code);
-    if (e.code === "KeyE" && window.__battle) window.__battle.setDrag(false);
+    if (pressed("interact", e, "KeyE") && window.__battle) window.__battle.setDrag(false);
   });
   addEventListener("blur", () => { keys.clear(); if (window.__battle) window.__battle.setDrag(false); });
 
@@ -442,6 +531,8 @@
     }
     player = window.createPlayer(scene, camera, arena.colliders, arena.spawn, arena.slopes);
     window.__player = player;
+    // Mouse look only exists now: re-apply so saved sensitivity is live.
+    if (settings) settings.apply();
     window.__anim = animator;
     const camModeParam = /[?&]cammode=(\d+)/.exec(location.search);
     if (camModeParam && player.setCamera) player.setCamera(Number(camModeParam[1]));
@@ -533,7 +624,14 @@
   let fps = 60;
   let loopDt = 1 / 60;
   const feet = new BABYLON.Vector3();
+  const lvlEl = document.getElementById("mLevel");
+  const xpEl = document.getElementById("mXp");
+  const dailyEl = document.getElementById("mDaily");
+  let progAcc = 0;
   let stepAcc = 0;
+  let stepNext = 1.4;
+  let footSide = 1;
+  let trailAcc = 0;
   let wasSprinting = false;
 
   // TEMP debug camera: ?cam=x,y,z,tx,ty,tz
@@ -548,8 +646,24 @@
 
   // Right mouse aims: the controller eases the camera in over the shoulder.
   let aiming = false;
-  addEventListener("mousedown", (e) => { if (e.button === 2) aiming = true; });
-  addEventListener("mouseup", (e) => { if (e.button === 2) aiming = false; });
+  let padAim = false;
+  let padFire = false;
+  let padWas = null;
+  const padStatusEl = document.getElementById("pad-status");
+  let padStatusTimer = 0;
+  function setPadStatus(text, ok) {
+    if (!padStatusEl) return;
+    padStatusEl.textContent = text;
+    padStatusEl.classList.toggle("off", !ok);
+    padStatusEl.classList.remove("pad-hide");
+    clearTimeout(padStatusTimer);
+    padStatusTimer = setTimeout(() => padStatusEl.classList.add("pad-hide"), 2600);
+  }
+  addEventListener("mousedown", (e) => { if (pressed("ads", e, "Mouse2")) aiming = true; });
+  addEventListener("mouseup", (e) => { if (pressed("ads", e, "Mouse2")) aiming = false; });
+  // ADS can be rebound to a key, so listen for that too.
+  addEventListener("keydown", (e) => { if (!e.repeat && pressed("ads", e, "Mouse2")) aiming = true; });
+  addEventListener("keyup", (e) => { if (pressed("ads", e, "Mouse2")) aiming = false; });
   addEventListener("blur", () => { aiming = false; });
   addEventListener("contextmenu", (e) => e.preventDefault());
 
@@ -591,18 +705,52 @@
       // Keep the character and follow camera alive in the lobby, but never
       // pass movement input through until the player deploys into the match.
       const playing = !!window.__spGameStarted;
+      const pad = playing && gamepads ? gamepads.poll() : null;
+      const padOn = !!(pad && pad.connected);
+      padAim = padOn && pad.held.ads;
+      // A connect or unplug mid-match is announced once, then fades out.
+      if (playing && padOn !== padWas) {
+        if (padWas !== null) setPadStatus(padOn ? "GAMEPAD CONNECTED" : "GAMEPAD DISCONNECTED", padOn);
+        padWas = padOn;
+      }
+      if (padOn) {
+        if (pad.edges.jump) jumpQueued = true;
+        if (pad.edges.stats && battle) battle.toggleStats();
+        if (pad.edges.finisher && battle && battle.finisher) battle.finisher();
+        if (pad.edges.interact && battle) battle.interact();
+        if (weapon) {
+          for (let i = 0; i < 4; i++) if (pad.edges["slot" + (i + 1)]) weapon.selectSlot(i);
+          if (pad.edges.grenade) weapon.cycleGrenadePayload();
+          if (pad.edges.ability) weapon.useAbility();
+          if (pad.edges.shard) weapon.queueShard();
+          if (pad.edges.fire) { weapon.setTrigger(true); weapon.queueFire(); }
+          else if (!pad.held.fire && padFire) weapon.setTrigger(false);
+        }
+        if (player.look) player.look(pad.look.x, pad.look.y, dt);
+      }
+      // Unplugging while the trigger is down must not leave it held.
+      if (!padOn && padFire && weapon) weapon.setTrigger(false);
+      padFire = padOn && pad.held.fire;
+      const padMoveX = padOn ? pad.move.x : 0;
+      const padMoveY = padOn ? -pad.move.y : 0;
       const cmd = {
-        forward: playing ? (keys.has("KeyW") ? 1 : 0) - (keys.has("KeyS") ? 1 : 0) : 0,
-        right: playing ? (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0) : 0,
-        sprint: playing && (keys.has("ShiftLeft") || keys.has("ShiftRight")),
+        forward: playing ? Math.max(-1, Math.min(1,
+          (held("forward", "KeyW") ? 1 : 0) - (held("back", "KeyS") ? 1 : 0) + padMoveY)) : 0,
+        right: playing ? Math.max(-1, Math.min(1,
+          (held("right", "KeyD") ? 1 : 0) - (held("left", "KeyA") ? 1 : 0) + padMoveX)) : 0,
+        sprint: playing && (held("sprint", "ShiftLeft") || keys.has("ShiftRight") || (padOn && pad.held.sprint)),
         jump: playing && jumpQueued,
+        // Ctrl (or C) while sprinting drops into a slide; the controller owns
+        // what that means, so every map and every bot-facing rule is the same.
+        slide: playing && (held("slide", "ControlLeft") || keys.has("ControlRight") || (padOn && pad.held.slide)),
       };
       if (playing) jumpQueued = false;
       // A collapsed player cannot raise or fire anything until redeploy.
       const down = player.state.down > 0;
-      const rifleUp = playing && !down && (aiming || forceAim || forceHold || keys.has("KeyF"));
-      if (player.setAim) player.setAim(playing && !down && (aiming || forceAim));
-      if (quality) quality.aim(playing && !down && (aiming || forceAim));
+      const aimHeld = aiming || padAim;
+      const rifleUp = playing && !down && (aimHeld || forceAim || forceHold || held("aim", "KeyF"));
+      if (player.setAim) player.setAim(playing && !down && (aimHeld || forceAim));
+      if (quality) quality.aim(playing && !down && (aimHeld || forceAim));
       player.update(dt, cmd);
       // Idle breathing: a few millimetres of drift so a standing shot is never
       // dead still. The lobby hero camera overwrites it, so the menu is safe.
@@ -621,34 +769,81 @@
       if (fx) {
         const st = player.state;
         feet.set(st.pos.x, st.pos.y + 0.04, st.pos.z);
-        if (st.justLanded) fx.dustPuff(feet, 8 + Math.round(16 * st.landSpeed), 0.8 + st.landSpeed);
+        // Knee-deep in the sea: the sand is under the surface, so steps answer
+        // with white water and rings on the surface instead of prints and dust.
+        const waterY = arena.water ? arena.water.y : null;
+        const wading = waterY != null && st.pos.y < waterY - 0.02;
+        if (st.justLanded) {
+          if (wading) {
+            if (tracks) tracks.splash(feet, 1.1 + st.landSpeed * 1.2, waterY);
+          } else {
+            fx.dustPuff(feet, 8 + Math.round(16 * st.landSpeed), 0.8 + st.landSpeed);
+            // A hard landing leaves a divot, not just dust.
+            if (tracks && arena.ground === "sand" && st.landSpeed > 0.55) {
+              tracks.crater(feet, BABYLON.Axis.Y, 0.32 + 0.24 * st.landSpeed);
+            }
+          }
+        }
         const sprinting = st.grounded && st.speed > 4.6;
-        if (sprinting && !wasSprinting) fx.dustPuff(feet, 9, 1.15);
-        // Letting go of sprint at speed kicks up a skid.
-        if (!sprinting && wasSprinting && st.grounded && st.speed > 3) fx.dustPuff(feet, 10, 1.05);
+        if (!wading) {
+          if (sprinting && !wasSprinting) fx.dustPuff(feet, 9, 1.15);
+          // Letting go of sprint at speed kicks up a skid.
+          if (!sprinting && wasSprinting && st.grounded && st.speed > 3) fx.dustPuff(feet, 10, 1.05);
+        }
         wasSprinting = sprinting;
+        // A slide ploughs a trail, one scuff every few centimetres.
+        if (tracks && st.slide > 0 && arena.ground === "sand") {
+          trailAcc += dt;
+          if (trailAcc >= 0.09) {
+            trailAcc = 0;
+            tracks.trail(feet, st.facing);
+          }
+        } else trailAcc = 0;
         if (fx.setAmbient) fx.setAmbient(playing);
         if (st.grounded && st.speed > 1.2) {
           stepAcc += st.speed * dt;
-          if (stepAcc >= (sprinting ? 1.9 : 1.45)) {
+          if (stepAcc >= stepNext) {
             stepAcc = 0;
-            fx.dustPuff(feet, sprinting ? 5 : 3, 0.65);
+            // Each foot lands on its own line and the gap between steps drifts
+            // a little, so a run does not sound or look like a metronome. A
+            // sprint lengthens the stride and presses the print deeper.
+            footSide = -footSide;
+            const gait = Math.max(0.1, Math.min(1, (st.speed - 2.2) / 5.2));
+            stepNext = st.speed * 0.34 * (0.92 + Math.random() * 0.16);
+            if (!wading) fx.dustPuff(feet, sprinting ? 5 : 3, 0.65);
+            // What is underfoot decides the footstep sample and whether the
+            // ground keeps a mark. One probe for both, once per stride.
+            const probe = new BABYLON.Ray(feet.add(new BABYLON.Vector3(0, 0.15, 0)), BABYLON.Axis.Down, 0.6);
+            const under = scene.pickWithRay(probe, (m) => !!m.isPickable);
+            const name = under && under.hit ? under.pickedMesh.name : "";
             if (audio) {
-              // What is underfoot decides the footstep sample.
-              const probe = new BABYLON.Ray(feet.add(new BABYLON.Vector3(0, 0.15, 0)), BABYLON.Axis.Down, 0.6);
-              const under = scene.pickWithRay(probe, (m) => !!m.isPickable);
-              const name = under && under.hit ? under.pickedMesh.name : "";
-              audio.step(/wood|crate|plank|pallet/i.test(name) ? "wood"
-                : /metal|steel|plate|rail|grate/i.test(name) ? "metal"
-                : /sand|floor|ground|dune/i.test(name) ? "sand" : "concrete", feet);
+              audio.step(/wood|crate|plank|pallet|deck|jetty/i.test(name) ? "wood"
+                : /metal|steel|plate|rail|grate|bin/i.test(name) ? "metal"
+                : /sand|floor|ground|dune|beach|path/i.test(name) ? "sand" : "concrete", feet);
+            }
+            if (tracks && wading) {
+              tracks.splash(feet, 0.7 + 0.5 * gait, waterY);
+            } else if (tracks && /sand|beach|path|gravel|dirt/i.test(name)) {
+              tracks.print(feet, player.state.facing, { side: footSide, gait });
             }
           }
         } else stepAcc = 0;
       }
+      // Water and surf run on the same dt as everything else.
+      if (arena.water) arena.water.update(dt);
+      // Grass gets the body's velocity, so a sprint drags the tufts with it.
+      if (arena.wind) {
+        const ps = player.state;
+        arena.wind.update(dt, ps.pos, {
+          x: Math.sin(ps.facing) * ps.speed,
+          z: Math.cos(ps.facing) * ps.speed,
+        });
+      }
+      if (tracks) tracks.update(dt);
       if (feel) feel.update(dt);
       const back = cmd.forward < 0 && cmd.right === 0;
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
-      if (weapon) weapon.update(dt, rifleUp, playing && (aiming || forceAim));
+      if (weapon) weapon.update(dt, rifleUp, playing && (aimHeld || forceAim));
       // After the controller has written the camera, so the hero shot wins.
       if (showcase) showcase.update(dt);
       if (speedEl) speedEl.textContent = player.state.speed.toFixed(1);
@@ -659,6 +854,16 @@
       }
       if (groundEl) groundEl.textContent = player.state.grounded ? "GROUND" : "AIR";
       if (groundEl) groundEl.classList.toggle("air", !player.state.grounded);
+      if (progress) {
+        progAcc += dt;
+        if (progAcc > 0.4) {
+          progAcc = 0;
+          const c = progress.line();
+          if (lvlEl) lvlEl.textContent = c.level + " " + c.title;
+          if (xpEl) xpEl.textContent = c.into + "/" + c.need;
+          if (dailyEl) dailyEl.textContent = c.daily.done ? "DONE" : c.daily.progress + "/" + c.daily.goal;
+        }
+      }
     }
 
     fps += (1 / Math.max(rawDt, 1e-4) - fps) * 0.08;
