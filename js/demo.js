@@ -61,6 +61,7 @@
   addEventListener("keydown", (e) => {
     keys[e.code] = true;
     if (e.code === "KeyV") { flying = !flying; vy = 0; }
+    if (e.code === "KeyG" && quality) quality.cycle();
     if (e.code === "KeyR") { camera.position.set(0, EYE, 42); vy = 0; }
     if (["Space", "ArrowUp", "ArrowDown"].includes(e.code)) e.preventDefault();
   });
@@ -96,6 +97,16 @@
   shadows.usePercentageCloserFiltering = true;
   shadows.filteringQuality = BABYLON.ShadowGenerator.QUALITY_MEDIUM;
   shadows.bias = 0.012;
+
+  // The same three rendering profiles the match uses, with `env: false`: this
+  // map already has a real HDR environment (Goegap) and its PBR scans are lit
+  // from it, so the pipeline must not replace it with the baked probe. What it
+  // does take is the camera work — bloom, grade, grain, SSAO, vignette, FXAA —
+  // and the resolution ladder. G cycles the profile, ?quality= picks one.
+  const quality = window.createQuality
+    ? window.createQuality(scene, camera, { engine, shadows, env: false, defaultProfile: "low" })
+    : null;
+  window.__quality = quality;
 
   // The same Goegap HDR that lights the scans is the sky: a gradient dome never
   // matched the environment and read as flat grey behind the ridge.
@@ -502,14 +513,16 @@
   // instead of dropping frames; recover when there is headroom again.
   const minScale = 1 / 1.5;
   let scale = OPT ? 1 / Math.min(window.devicePixelRatio || 1, 1.25) : 1;
-  engine.setHardwareScalingLevel(scale);
+  // The profile owns the resolution when it is loaded; the local ladder is the
+  // fallback for a page that could not build the pipeline at all.
+  if (!quality) engine.setHardwareScalingLevel(scale);
   let resTimer = 0;
   let resFrames = 0;
 
   let statTimer = 0;
   engine.runRenderLoop(() => {
     const dt = Math.min(engine.getDeltaTime() / 1000, 0.05);
-    if (OPT) {
+    if (OPT && !quality) {
       resTimer += dt;
       resFrames++;
       if (resTimer > 1.2) {
@@ -570,10 +583,12 @@
         "FPS " + Math.round(engine.getFps()) +
         " · DRAWN " + scene.getActiveMeshes().length + "/" + scene.meshes.length +
         " · TRIS " + scene.getTotalVertices().toLocaleString() +
-        " · RES " + (1 / scale).toFixed(2) + "x" +
+        " · RES " + (1 / (quality ? quality.state().scale : scale)).toFixed(2) + "x" +
+        (quality ? " · GFX " + quality.label() : "") +
         " · X " + p.x.toFixed(0) + " Z " + p.z.toFixed(0) +
         (flying ? " · FLY" : "");
     }
+    if (quality) quality.update(dt);
     scene.render();
   });
 

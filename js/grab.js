@@ -21,6 +21,8 @@
   function create(scene, camera, opts) {
     const player = opts.player;
     const colliders = opts.colliders || [];
+    // Optional: a thrown prop is a weapon, so it smashes what it lands on.
+    const destruction = opts.destruction || null;
     const toast = document.getElementById("toast");
     const engine = scene.getEngine();
 
@@ -62,12 +64,20 @@
       return best;
     }
 
+    // Babylon only refreshes world-space bounds at render time, so a prop that
+    // moved this frame would report its old box to the collider and the carry.
+    function worldBounds(mesh) {
+      mesh.computeWorldMatrix(true);
+      const info = mesh.getBoundingInfo();
+      info.update(mesh.getWorldMatrix());
+      return info.boundingBox;
+    }
+
     // The controller reads these boxes every frame, so a carried prop has to move
     // its box (or leave an invisible wall) and a thrown one has to carry it along.
     function syncCollider(mesh, c) {
       if (!c) return;
-      mesh.computeWorldMatrix(true);
-      const bb = mesh.getBoundingInfo().boundingBox;
+      const bb = worldBounds(mesh);
       c.min.copyFrom(bb.minimumWorld);
       c.max.copyFrom(bb.maximumWorld);
     }
@@ -97,10 +107,16 @@
         collider.min.set(0, 0, 0);
         collider.max.set(0, 0, 0);
       }
+      // Rest height: how far this mesh's origin sits above its own bottom. A
+      // released prop lands on the floor instead of hovering at the height it
+      // was picked up from — which is what left the box on top of a stack
+      // hanging in mid-air. Merged furniture bakes its geometry in world space,
+      // so the offset can be negative; that is fine.
+      const rest = mesh.position.y - worldBounds(mesh).minimumWorld.y;
       held = {
         mesh,
         collider,
-        rest: mesh.position.y,
+        rest: rest + 0.015,
         // Keep the grab point under the crosshair, but never let a far pick
         // shove the prop out of frame.
         offset: mesh.position.subtract(pick.pickedPoint).scaleInPlace(0.35),
@@ -108,6 +124,9 @@
         velocity: new BABYLON.Vector3(),
         reach: Math.min(3.8, Math.max(HOLD, radius * 1.9)),
       };
+      // The stack physics stops tracking it while it is in the air: grab owns
+      // it until it lands, or the two systems fight over its position.
+      if (destruction) destruction.hold(mesh, true);
       say("CARRYING " + (mesh.name || "PROP").toUpperCase().slice(0, 22) + " — RELEASE R TO THROW");
     }
 
@@ -159,6 +178,7 @@
 
       for (let i = flying.length - 1; i >= 0; i--) {
         const body = flying[i];
+        if (destruction) destruction.strike(body.mesh, body.velocity);
         const pos = body.mesh.position;
         body.velocity.y -= GRAVITY * dt;
         pos.addInPlace(body.velocity.scale(dt));
@@ -180,6 +200,9 @@
         if (pos.y <= body.rest + 0.01 && body.velocity.lengthSquared() < SETTLE) {
           body.velocity.setAll(0);
           flying.splice(i, 1);
+          // Back to the room: it can now hold other props up, or fall again if
+          // something under it goes.
+          if (destruction) destruction.hold(body.mesh, false);
         }
       }
     }

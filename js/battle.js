@@ -929,6 +929,32 @@
       paintHud();
     }
 
+    // A thrown prop is a weapon: the first body it reaches takes the hit. Called
+    // from js/destruction.js when a carried prop is flying fast enough to matter.
+    function propHit(pos, radius, damage, dir) {
+      if (!started || !pos) return null;
+      let best = null;
+      let bestD = Math.max(0.7, radius || 1.3);
+      for (const bot of bots) {
+        if (!bot.alive || bot.benched) continue;
+        const d = Math.hypot(bot.pos.x - pos.x, bot.pos.y + 1 - pos.y, bot.pos.z - pos.z);
+        if (d < bestD) { bestD = d; best = bot; }
+      }
+      if (!best) return null;
+      if (best.team === TEAM_A) return { friendly: true };
+      const out = S.damage(best.fighter, Math.round(damage || 24), { direct: true });
+      if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
+      best.flinch = Math.max(best.flinch || 0, 0.3);
+      best.hitGlow = Math.max(best.hitGlow || 0, 0.22);
+      best.stumble = Math.min(1.2, (best.stumble || 0) + 0.7);
+      if (out.killed) {
+        creditKill(best, TEAM_A, "YOU");
+        if (best.fall && dir) killDir(best, dir);
+      }
+      paintHud();
+      return out;
+    }
+
     /** The shot direction a kill came from, so the body falls that way. */
     function killDir(bot, dir) {
       if (!bot || !dir || !bot.fall) return;
@@ -1071,7 +1097,7 @@
 
     return {
       update, botOf, remoteOf, playerHit, playerShardHit, playerShardMiss, playerShardReady,
-      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, killDir, setDrag,
+      playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, propHit, killDir, setDrag,
       interact, healPlayer,
       setRounds: (n) => {
         const v = Math.round(Number(n));

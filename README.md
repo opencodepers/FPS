@@ -52,6 +52,9 @@ offline build falls back to Arial Narrow and the system UI font.
 | `js/showcase.js` | lobby operator stage and hero camera |
 | `js/main.js` | scene, lights, shadows, input, HUD wiring |
 | `js/world.js` | blockout arena: floor, walls, stairs, tunnel, crates, colliders |
+| `js/office.js` | the office building map: ten furnished rooms, destructible partitions, glass |
+| `js/destruction.js` | chipping, breakable props, physical debris, thrown-prop hits |
+| `js/quality.js` | low / balanced / ultra rendering profiles, post chain, AO, SSR, probe, dynamic resolution |
 | `js/controller.js` | third-person capsule controller + spring-arm camera |
 | `js/animations.js` | speed-driven blending of idle/walk/jog/sprint/jump/land |
 | `js/footik.js` | per-foot ground probes, pelvis drop, 2-bone leg IK, foot leveling |
@@ -90,6 +93,86 @@ The walk clip's stance phase covers 1.05 m/s of ground, measured with
 2.0 m/s: the feet stay in step with the floor instead of skating. Holding S
 plays the locomotion clips backwards (negative speed ratio), so backing up
 steps backwards instead of moon-walking forwards.
+
+## Graphics
+
+The look is one pipeline with three profiles (`js/quality.js`), not a fixed pile
+of effects. `?quality=low|balanced|ultra` picks one, **G** cycles them in game,
+and without either the game guesses from the device (weak laptop or mobile →
+low, everything else → balanced).
+
+| | low | balanced | ultra |
+| --- | --- | --- | --- |
+| resolution | 0.77x | 1x | 1.18x |
+| baked fill (probe → PBR) | — | 0.32 | 0.5 |
+| SSAO | — | 12 samples @ 0.5 | 24 @ 0.75 |
+| screen-space reflections | — | — | on |
+| bloom / grain / grade | subtle / — / — | on / 0.045 / violet-warm | on / 0.06 / violet-warm |
+| depth of field | — | aiming only | aiming only |
+| shadows | low filter | PCF | high filter |
+
+What each profile buys: PBR materials everywhere, an ACES tone-mapped HDR
+chain, a violet-shadow / warm-highlight colour grade, bloom that makes the
+muzzle flash and tracers read as light, film grain, subtle chromatic aberration
+and vignette, plus `SSAO2` for contact shadows in the creases of the furniture
+and behind desks. On ultra, `SSRRenderingPipeline` adds polished-floor and
+glass reflections (WebGL2 only, feature-detected).
+
+Instead of expensive real-time GI, the map bakes a `ReflectionProbe` once on
+load and feeds it to every PBR material as their environment: that is the
+bounce fill, the ambient tint and the reflected colour, paid for once. Shadows,
+deferring to the same principle, are a static shadow map plus PCF filtering —
+nothing in the map moves.
+
+Performance is defended in two ways. Dynamic resolution moves the internal
+scale between the profile's floor and ceiling as frames are gained or lost, and
+if the game sits under 34 fps for three seconds it sheds the heaviest thing
+first (SSR → SSAO → grain/chromatic aberration → the low profile). `window.__quality.state()`
+reports the profile, the current resolution scale, the measured fps and how many
+effects have been shed.
+
+The Namaqualand test map (`demo.html`) runs the same profiles with `env: false`,
+so the Goegap HDR sky that lights its scans is left alone; it takes the camera
+effects and the resolution ladder, and **G** cycles it there too.
+
+Deliberately not switched on: real-time ray tracing, motion blur, volumetric
+light shafts, wet surfaces, water, wind and terrain displacement. Each needs
+assets or a full-scene pass this build has no source for, and the brief was
+quality without a frame-rate cliff.
+
+## Map: the office
+
+The default map is an indoor office building (`js/office.js`), the same 46 m
+footprint as the blockout arena: a central corridor with five rooms either side
+(server room, records, cubicle floor, break room, stock, conference, mailroom,
+reception, archive). `?map=arena` brings the blockout test arena back.
+
+Everything in it is destroyable. Partitions are separate panels, furniture is
+made of a few boxes merged into one mesh, and all of it is registered with
+`js/destruction.js`: a rifle round chips it, four rounds open a hole, glass goes
+in one, a grenade wrecks the room in a six-metre radius. Breaking a prop removes
+its collider from `arena.colliders` — the same array the controller, the bots
+and the grenades read — so a smashed panel is a doorway and not an invisible
+wall. What is left behind is physical debris: pieces fall, bounce, settle and
+stay on the floor (170 at most, oldest recycled). Chairs, lamps, monitors and
+cartons are light props: they rock when a shot passes them or a blast goes off
+nearby, and a thrown prop counts as a weapon, damaging whatever it lands on.
+
+Nothing floats: a light prop is scanned a few times a second for the surface
+under it, so taking or breaking the carton under a stack drops the one above
+onto what is left — the floor, a desk or the next carton — with gravity, a
+small bounce of dust and its collider travelling with it. A prop that is being
+carried or thrown belongs to `js/grab.js` and is skipped until it lands, and a
+released prop settles on the floor instead of hovering where it was picked up.
+
+`?map=arena` gets the same treatment: the crates, the low cover, the tunnel
+shell and the two ledges are destructible, and the stacked crates obey the same
+support rule, so taking the bottom crate drops the one on top. Nothing in that
+map's geometry changed — the controller test still measures the same 52
+colliders.
+
+Open the console and `window.__destruction.state()` reports props, broken props,
+debris and how many light props are registered.
 
 ## Arena test
 

@@ -47,19 +47,8 @@
   window.__juice = feel;
   window.__audio = audio;
 
-  // Juice: bloom is what makes the muzzle flash, tracers and sparks read as
-  // light instead of flat geometry; the vignette keeps the eye in the middle.
-  if (BABYLON.DefaultRenderingPipeline) {
-    const juice = new BABYLON.DefaultRenderingPipeline("juice", true, scene, [camera]);
-    juice.bloomEnabled = true;
-    juice.bloomThreshold = 0.7;
-    juice.bloomWeight = 0.4;
-    juice.bloomKernel = 48;
-    juice.vignetteEnabled = true;
-    juice.vignetteWeight = 1.4;
-    juice.vignetteColour = new BABYLON.Color4(0.04, 0.05, 0.09, 1);
-    juice.fxaaEnabled = true;
-  }
+  // Post-processing moved to js/quality.js: one graded pipeline shared by
+  // three quality profiles instead of a fixed bloom + vignette chain.
 
   // ---------------------------------------------------------------- lights
   const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.2, 1, 0.15), scene);
@@ -83,17 +72,36 @@
   shadows.normalBias = 0.02;
   shadows.darkness = 0.35;
 
+  // ---------------------------------------------------------------- quality
+  // Bloom, grade, grain, SSAO, screen-space reflections, the baked reflection
+  // probe and dynamic resolution all come from one tuned pipeline. G cycles
+  // low / balanced / ultra in game, ?quality= picks one up front.
+  const quality = window.createQuality
+    ? window.createQuality(scene, camera, { engine, shadows })
+    : null;
+  window.__quality = quality;
+
   // ---------------------------------------------------------------- arena
-  const arena = window.Arena.build(scene);
+  // The office building is the default map; ?map=arena brings the blockout test
+  // arena back. Both return the same contract, so nothing below cares which is up.
+  const useOffice = !/[?&]map=arena/.test(location.search) && !!window.Office;
+  const arena = useOffice
+    ? window.Office.build(scene, { fx, audio })
+    : window.Arena.build(scene);
   // Only solid, meaningful pieces cast. Rails, balusters, nosings, trim and the
   // lamp are thin decorations: they used to add ~40 draws to the shadow pass
   // every frame for shadows nobody can see. Everything static is also frozen
   // so its world matrix is not recomputed each frame.
   const castsShadow = /^(wall|tower|step|stairLanding|catwalk|crate|cover|ledge|pillar|ramp|rock|tunnel)/;
   for (const mesh of arena.meshes) {
-    if (castsShadow.test(mesh.name)) shadows.addShadowCaster(mesh);
-    mesh.freezeWorldMatrix();
+    const meta = mesh.metadata || {};
+    if (castsShadow.test(mesh.name) || meta.cast) shadows.addShadowCaster(mesh);
+    // Knocked-about props move, so their world matrix has to stay live.
+    if (!meta.movable) mesh.freezeWorldMatrix();
   }
+  // Bake the room's fill light and reflections once: the map is static, so the
+  // probe costs a single render on load rather than one per frame.
+  if (quality) quality.bake(arena.meshes);
 
   // ---------------------------------------------------------------- asset
   // The rifle is baked into this GLB as a child of DEF-hand.R (Blender:
@@ -132,6 +140,18 @@
     if (e.code === "KeyU" && window.__player && window.__player.nextCamera) window.__player.nextCamera();
     if (e.code === "KeyV" && window.__player && window.__player.swapShoulder) window.__player.swapShoulder();
     if (e.code === "KeyE" && window.__battle) window.__battle.interact();
+    if (e.code === "KeyG" && !e.repeat && quality) {
+      const label = quality.label();
+      quality.cycle();
+      const toast = document.getElementById("toast");
+      if (toast) {
+        toast.textContent = "GRAPHICS: " + quality.label() + " (" + label + " WAS ON)";
+        toast.classList.remove("on");
+        void toast.offsetWidth;
+        toast.classList.add("on", "big");
+        setTimeout(() => toast.classList.remove("on"), 1200);
+      }
+    }
     if (e.code === "KeyM" && !e.repeat && audio) {
       const off = audio.toggleMute();
       const toast = document.getElementById("toast");
@@ -155,6 +175,7 @@
   let footIK = null;
   let weapon = null;
   let battle = null;
+  let destruction = null;
   let net = null;
   let grab = null;
   let pickups = null;
@@ -439,6 +460,11 @@
     battle = window.createBattle(scene, camera, { player, arena, pickups });
     window.__battle = battle;
     if (pickups) pickups.setBattle(battle);
+    // Destruction runs the room's damage model and needs the fighters so a
+    // thrown chair can hit one.
+    destruction = arena.destruction || null;
+    if (destruction) destruction.setBattle(battle);
+    window.__destruction = destruction;
 
     // Multiplayer is opt-in (?mp=room). Without the query string this returns a
     // stub, so the offline build and file:// behave exactly as before.
@@ -458,12 +484,14 @@
     const rifleParts = imported.filter((m) => isRifle(m.name) && m.getTotalVertices && m.getTotalVertices() > 0);
     weapon = window.createWeapon(scene, {
       camera, player, skinned, statusEl, battle, fx, audio, rifleParts,
-      colliders: arena.colliders,
+      colliders: arena.colliders, destruction,
     });
     window.__weapon = weapon;
 
     // Carry and fling: hold R on a prop, release to throw it.
-    grab = window.createGrab ? window.createGrab(scene, camera, { player, colliders: arena.colliders }) : null;
+    grab = window.createGrab
+      ? window.createGrab(scene, camera, { player, colliders: arena.colliders, destruction })
+      : null;
     window.__grab = grab;
 
     document.getElementById("mTris").textContent = Math.round(tris).toLocaleString();
@@ -574,6 +602,7 @@
       const down = player.state.down > 0;
       const rifleUp = playing && !down && (aiming || forceAim || forceHold || keys.has("KeyF"));
       if (player.setAim) player.setAim(playing && !down && (aiming || forceAim));
+      if (quality) quality.aim(playing && !down && (aiming || forceAim));
       player.update(dt, cmd);
       // Idle breathing: a few millimetres of drift so a standing shot is never
       // dead still. The lobby hero camera overwrites it, so the menu is safe.
@@ -586,6 +615,7 @@
       if (pickups) pickups.update(dt);
       if (net) net.update(dt);
       if (grab) grab.update(dt);
+      if (destruction) destruction.update(dt);
       // Footfall and landing dust. Touchdown comes from the controller, stride
       // distance drives the footsteps, so both work at any speed and on slopes.
       if (fx) {
@@ -637,6 +667,7 @@
       camera.position.set(dbgCam[0], dbgCam[1], dbgCam[2]);
       camera.setTarget(new BABYLON.Vector3(dbgCam[3], dbgCam[4], dbgCam[5]));
     }
+    if (quality) quality.update(rawDt);
     scene.render();
   });
 

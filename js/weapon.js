@@ -68,6 +68,7 @@
     // The baked rifle can be hidden (the other three slots hold props instead).
     const rifleParts = opts.rifleParts || [];
     const colliders = opts.colliders || [];
+    const destruction = opts.destruction || null;
 
     const bones = skinned && skinned.skeleton ? skinned.skeleton.bones : [];
     const hand = bones.find((b) => b.name === "DEF-hand.R") || null;
@@ -408,6 +409,8 @@
       if (!bot && !remote) {
         if (fx) fx.impactBurst(pick.pickedPoint, n, surfaceKind(pick.pickedMesh));
         if (audio) audio.impact(surfaceKind(pick.pickedMesh), pick.pickedPoint);
+        // A knife opens a partition panel in a couple of swings.
+        if (destruction) destruction.hit(pick.pickedMesh, pick.pickedPoint, n, 2);
         markHit(false, false);
         return;
       }
@@ -500,6 +503,9 @@
           if (fx) fx.explosion(at);
           if (audio) audio.explosion(at);
           if (battle && battle.explode) battle.explode(at, NADE_RADIUS, NADE_DAMAGE, 9);
+          // The blast is also what wrecks the room: panels go, furniture goes,
+          // debris gets thrown, and everything loose nearby is knocked about.
+          if (destruction) destruction.blast(at, NADE_RADIUS, 9, 9);
           // Blast shake is the biggest impulse in the game, so it gets its own
           // cap instead of the per-shot one.
           shake = Math.min(shake + 0.4, 0.5);
@@ -618,6 +624,12 @@
             }
           }
           if (audio) audio.impact(kind, pick.pickedPoint);
+          if (destruction) {
+            // Walls and furniture chip, then break; shots that pass a desk or a
+            // lamp rock it, so the room answers every fight in it.
+            destruction.hit(pick.pickedMesh, pick.pickedPoint, n, 1);
+            destruction.nudge(pick.pickedPoint, 1.5, 1);
+          }
           placeMark(pick.pickedPoint, n);
           markHit(false, false);
         }

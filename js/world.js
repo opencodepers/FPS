@@ -311,12 +311,39 @@
     box("pillarB", 0.9, 5, 0.9, 9, 0, -19, MAT.wall);
     box("pillarC", 0.9, 3.5, 0.9, 18, 0, 14, MAT.wallDark);
 
+    // ---------------------------------------------------------------- destruction
+    // The test arena breaks like the office: crates, low cover, the tunnel shell
+    // and the ledges can be shot apart, and the crate stacks obey the same
+    // support rule (take the bottom crate and the top one drops). Nothing here
+    // touches the geometry or the collider list, so the controller test still
+    // measures the same 52 boxes with or without the destruction module.
+    const destruction = window.createDestruction
+      ? window.createDestruction(scene, { colliders })
+      : null;
+    if (destruction) {
+      const colliderOf = (mesh) => colliders.find((c) => c.mesh === mesh) || null;
+      const breakable = (mesh, def) => destruction.add(mesh, colliderOf(mesh), def);
+      for (const mesh of meshes) {
+        const n = mesh.name || "";
+        if (/^crate\d/.test(n)) {
+          breakable(mesh, { hp: 2, kind: "wood", pieces: 5, light: true, hex: "#e0a13a", size: 0.5 });
+        } else if (/^cover[A-D]$/.test(n)) {
+          breakable(mesh, { hp: 4, kind: "stone", pieces: 5, hex: "#2f5d73", size: 0.4 });
+        } else if (/^tunnel(West|East|Roof)$/.test(n)) {
+          breakable(mesh, { hp: 5, kind: "wall", pieces: 6, hex: "#b9c0c8", size: 0.8 });
+        } else if (/^ledge[AB]$/.test(n)) {
+          breakable(mesh, { hp: 6, kind: "stone", pieces: 6, hex: "#b9c0c8", size: 0.9 });
+        }
+      }
+    }
+
     return {
       colliders,
       slopes,
       meshes,
       spawn: new BABYLON.Vector3(0, 0, 16),
       bounds: { size: 46 },
+      destruction,
       stairs: {
         rise: RISE,
         tread: TREAD,
