@@ -612,6 +612,97 @@ this — one kinematic body at a time, gravity and a little bounce after release
 and the collider entry for that mesh travels with it (`js/grab.js`), so nothing is
 left floating in the air as an invisible wall. Player reset moved from R to **T**.
 
+## Systems
+
+Beyond the individual features, the game now has the systems that hold a match
+together. All of it is local-first and works over `file://`; the multiplayer
+caveats are listed at the end.
+
+### Match flow
+
+`js/matchflow.js` owns the shape of a match: an eight-second warmup where the
+range is open and the score is not, a 3-2-1 deployment count, live play, a beat
+between rounds, and the series card. `js/battle.js` asks `flow.canStart()` before
+it spawns a round, so the warmup is a real phase rather than a timer with a
+label. The lobby's MODES tab also picks a **spawn zone** (FORWARD / CENTER /
+REAR), which rotates the pair you start on. The old round intro, killcam,
+spectator orbit, revive, finisher and REMATCH card are unchanged and now sit on
+top of the flow.
+
+### Weapon identity
+
+`js/handling.js` gives every weapon a distinct identity instead of a damage
+number: cadence, a per-shot **recoil pattern** that wraps and resets after a
+pause, tactical and empty reload times, sprint-to-fire, aim time, swap time,
+firing mode, spread, mobility, velocity, sound profile and mastery challenges.
+The rifle climbs left then right; the SMG is fast and loose; the shotgun's seven
+pellets and pump cycle make a miss expensive; the DMR pays for its one clean
+shot. `Y` is a manual reload: reloading before the magazine is dry is shorter
+and keeps the chambered round. Firing out of a sprint is refused with a
+SPRINTING — SETTLE tell instead of silently doing nothing.
+
+`js/attachments.js` adds five attachment slots (optic, muzzle, magazine, grip,
+stock), compatibility per weapon, and three saved loadouts. Attachments move handling only — recoil, spread, aim, reload, magazine and mobility — never damage
+or hit registration. The LOADOUT tab previews the rig against the stock weapon,
+so an attachment's trade-off is visible before a match.
+
+### Ranked
+
+`js/competitive.js` is the ladder: Elo with placement matches (five, K=44, then
+K=28), divisions inside each tier, soft seasonal resets, win streaks, a 40-result
+history, personal form and a local leaderboard. RANKED series feed it through
+`battle.js`; the RANKED tab shows rating, peak, division progress, form and the
+last eight series. `window.rankFor` from `js/modes.js` still exists for older
+callers.
+
+### Social
+
+`js/social.js` holds friends, recent players, parties, invites, profiles and
+reports. Everything is stored on this device; a party code is the same string
+the multiplayer room uses, so a code is enough to put people together once they
+join that room. Reports are a local moderation log, not a server queue.
+
+### Weekly challenges and prestige
+
+`js/challenges.js` reads the career's totals and never edits them. Three weekly
+objectives rotate deterministically from the ISO week, progress is a difference
+against the week's starting totals (so nothing double-counts), and claims pay
+XP once. Eight career milestones and a prestige star every ten levels sit on the
+same panel.
+
+### Acoustic space
+
+`js/audio-space.js` decides what a surface sounds like, whether the listener is
+in a room or outdoors, how much a wall takes out of a blast, and whether a round
+passed close enough to whiz. `js/audio.js` routes it: a parallel feedback-delay
+send gives the effects bus a room tail (tight indoors, long and quiet on the
+island), weapon reloads have their own magazine/bolt sounds, and explosions are
+low-passed and quietened by their occluders.
+
+### Bots
+
+Bots keep their four personalities and add a retreat rule (a hurt non-rusher
+breaks contact), difficulty that scales gently with career level (TRAINING stays
+deliberately forgiving), and lobbed grenades in the 7–18 m band with a
+GRENADE INCOMING tell and a visible fuse before the blast.
+
+### Interface
+
+A minimap (`js/minimap.js`) draws the squad, enemies and the player's facing on
+a 2D canvas; it is a HUD setting. SETTINGS also saves three named profiles, and
+the HUD tab has the MINIMAP toggle. The live stats sheet, kill feed, damage
+numbers, hitmarkers and crosshair editor are unchanged.
+
+### What is deliberately not here
+
+Server-authoritative combat, lag compensation, matchmaking, anti-cheat and
+voice chat need a game server; this build publishes as static files on GitHub
+Pages and runs multiplayer on Supabase Realtime with client-adjudicated damage.
+Character customisation (operators beyond the existing loadout, outfits, emotes,
+victory poses) was excluded from this pass. Weapon inspect animations and a
+scoped reticle overlay are not implemented; swap time, ADS time and sprint-to-
+fire are modelled in `js/handling.js` but the baked rifle has no inspect clip.
+
 ## Credits
 
 Character and animations: Quaternius — Universal Animation Library

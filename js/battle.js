@@ -58,6 +58,9 @@
     const player = opts.player;
     const arena = opts.arena;
     const pickups = opts.pickups || null;
+    // Match flow (warmup, countdown, series presentation). Optional, so the
+    // headless controller tests can build a battle without one.
+    const flow = opts.flow || null;
     const colliders = arena.colliders;
     const el = {
       core: document.getElementById("bh-core-name"),
@@ -380,7 +383,10 @@
 
     function spawnPoint(team, index) {
       const list = spawns[team];
-      const p = list[index % list.length];
+      // The spawn zone picked before deployment rotates the pair you start on,
+      // so FORWARD / CENTER / REAR are a real choice rather than a label.
+      const offset = flow ? flow.spawn() : 0;
+      const p = list[(index + offset) % list.length];
       return new BABYLON.Vector3(p[0], p[1], p[2]);
     }
 
@@ -460,19 +466,36 @@
         // The player's career records the finished series, win or loss.
         if (window.__progress) window.__progress.match(team === TEAM_A);
         let rankNote = "";
-        if (MODE && MODE.rules.rated && window.rankedDelta) {
-          try {
-            const key = "shatter.rank.v1";
-            const before = Number(localStorage.getItem(key) || 0) || 0;
-            const delta = window.rankedDelta(team === TEAM_A, roundsWon[TEAM_A], roundsWon[TEAM_B]);
-            const after = Math.max(0, before + delta);
-            localStorage.setItem(key, String(after));
-            rankNote = " \u00b7 " + (delta >= 0 ? "+" : "") + delta + " " + (window.rankFor ? window.rankFor(after) : "RATING");
-          } catch (e) { /* storage off */ }
+        if (MODE && MODE.rules.rated) {
+          const comp = window.__competitive;
+          if (comp) {
+            // One ladder, with placement, divisions, streaks and history.
+            const result = comp.record({
+              win: team === TEAM_A,
+              kills: playerKills,
+              deaths,
+              mode: MODE.id,
+            });
+            rankNote = " \u00b7 " + (result.delta >= 0 ? "+" : "") + result.delta + " " + result.rank.label;
+          } else if (window.rankedDelta) {
+            try {
+              const key = "shatter.rank.v1";
+              const before = Number(localStorage.getItem(key) || 0) || 0;
+              const delta = window.rankedDelta(team === TEAM_A, roundsWon[TEAM_A], roundsWon[TEAM_B]);
+              const after = Math.max(0, before + delta);
+              localStorage.setItem(key, String(after));
+              rankNote = " \u00b7 " + (delta >= 0 ? "+" : "") + delta + " " + (window.rankFor ? window.rankFor(after) : "RATING");
+            } catch (e) { /* storage off */ }
+          }
         }
+        if (flow) flow.endSeries(team === TEAM_A, {
+          mode: MODE ? MODE.rules.name : "SERIES",
+          note: roundsWon[TEAM_A] + " \u2014 " + roundsWon[TEAM_B] + rankNote,
+        });
         showToast("TEAM " + name + " TAKES THE SERIES " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B] + rankNote);
         showMatchEnd(team === TEAM_A);
       } else {
+        if (flow) flow.endRound(team);
         pending = 4;
         showToast("ROUND " + round + " TO TEAM " + name + " — " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]);
         round += 1;
@@ -874,7 +897,12 @@
         * (1 - 0.6 * Math.min(1, bot.stumble))
         * (bot.kneel > 0 ? 0.2 : 1);
       const move = new BABYLON.Vector3();
-      if (dist > 15) move.copyFrom(toward);
+      // A hurt bot breaks contact unless it is a committed rusher.
+      const retreat = window.aiShouldRetreat
+        ? window.aiShouldRetreat(bot.role, bot.fighter.hp / bot.fighter.maxHp, dist)
+        : false;
+      if (retreat) move.copyFrom(toward).scaleInPlace(-1);
+      else if (dist > 15) move.copyFrom(toward);
       else if (dist < 6) move.copyFrom(toward).scaleInPlace(-1);
       else {
         bot.strafeTimer -= dt;
@@ -935,8 +963,28 @@
       bot.fireTimer -= dt;
       if (bot.fireTimer > 0 || dist > BOT_RANGE) return;
       const role = window.SP_AI_ROLES ? window.SP_AI_ROLES[bot.role] || window.SP_AI_ROLES.support : null;
-      bot.fireTimer = (0.26 + Math.random() * 0.18) / (role ? role.aggression : 1);
+      // Sharper bots at higher career levels; TRAINING stays forgiving.
+      const skill = window.aiDifficulty
+        ? window.aiDifficulty(window.__progress ? window.__progress.line().level : 1, MODE ? MODE.id : "tdm")
+        : { aim: 1, rate: 1 };
+      bot.fireTimer = (0.26 + Math.random() * 0.18) / ((role ? role.aggression : 1) * skill.rate);
       const eye = new BABYLON.Vector3(bot.pos.x, 1.45, bot.pos.z);
+      // Grenades: a lobbed blast with a visible fuse, thrown only into the band
+      // where it can land and where it will not catch the thrower.
+      bot.nadeCd = (bot.nadeCd == null ? 6 + Math.random() * 7 : bot.nadeCd) - dt;
+      if (window.aiNadeReady && window.aiNadeReady(dist, bot.nadeCd)) {
+        bot.nadeCd = 11 + Math.random() * 7;
+        const at = new BABYLON.Vector3(best.pos.x, 0.15, best.pos.z);
+        if (best.player) showToast("GRENADE INCOMING");
+        if (window.__audio) window.__audio.throwNade(eye);
+        if (window.__fx) window.__fx.dustPuff(at, 6, 0.6);
+        setTimeout(() => {
+          if (!started || seriesOver) return;
+          explode(at, 5.2, 54, 6);
+          if (window.__fx) window.__fx.explosion(at);
+          if (window.__audio) window.__audio.explosion(at);
+        }, 1100);
+      }
       const aim = new BABYLON.Vector3(best.pos.x, 1.2, best.pos.z);
       if (!clearLine(eye, aim, dist)) return;
       if (Math.abs(diff) > 1.1) return;
@@ -970,7 +1018,7 @@
       } else {
         // Personality decides accuracy: support sprays, anchors are tight.
         const spread = window.aiAimSpread ? window.aiAimSpread(bot.role, false) : 0.02;
-        const hit = 0.64 + 0.25 * (dist < 12 ? 1 : 0) - spread * 2;
+        const hit = (0.64 + 0.25 * (dist < 12 ? 1 : 0) - spread * 2) * skill.aim;
         if (Math.random() > hit) return;
         if (best.player) hurtPlayer(BOT_DAMAGE, bot.fighter, bot.pos);
         else {
@@ -1128,13 +1176,17 @@
         return;
       }
       if (!started) {
-        if (pending <= 0) return;   // nothing scheduled: sitting in the lobby
-        pending -= dt;
         if (pending <= 0) {
+          // A round only starts once the flow is live: warmup and the deployment
+          // countdown happen with the range open and the score untouched.
+          if (flow && !flow.canStart()) return;
           pending = 0;
           if (seriesOver) startMatch();
           else beginRound();
+          return;
         }
+        pending -= dt;
+        if (pending < 0) pending = 0;
         return;
       }
 
@@ -1272,7 +1324,11 @@
       fxUi.revive = make("revive-hint", "sp-revive", "");
       const rm = fxUi.end.querySelector("#me-rematch");
       const lb = fxUi.end.querySelector("#me-lobby");
-      if (rm) rm.addEventListener("click", () => { fxUi.end.hidden = true; startMatch(); });
+      if (rm) rm.addEventListener("click", () => {
+        fxUi.end.hidden = true;
+        if (flow) flow.rematch();
+        startMatch();
+      });
       if (lb) lb.addEventListener("click", () => {
         fxUi.end.hidden = true;
         window.__spGameStarted = false;

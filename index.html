@@ -170,6 +170,20 @@
   #killfeed .kf.out { animation:kfOut .3s ease-in forwards; }
   @keyframes kfIn { from { transform:translateX(14px); opacity:0; } to { transform:none; opacity:1; } }
   @keyframes kfOut { to { transform:translateX(14px); opacity:0; } }
+  /* Minimap: a top-down squad read above the ammo chips. */
+  #minimap { position:fixed; right:16px; bottom:74px; z-index:6; display:grid; gap:4px;
+    justify-items:center; pointer-events:none; }
+  #minimap[hidden] { display:none; }
+  #minimap canvas { width:128px; height:128px; filter:drop-shadow(0 4px 10px rgba(26,16,48,.55)); }
+  #minimap small { font:800 8px/1 var(--body); letter-spacing:.22em; color:var(--mute); }
+  body:not(.sp-playing) #minimap { display:none; }
+  /* Match flow: warmup and the deployment count. */
+  #match-phase { position:fixed; left:50%; top:21%; transform:translateX(-50%); z-index:7;
+    display:grid; justify-items:center; gap:3px; text-align:center; pointer-events:none; }
+  #match-phase.hide { display:none; }
+  #match-phase b { font:italic 900 30px/1 var(--display); letter-spacing:.24em; color:var(--sun); }
+  #match-phase span { font:800 9px/1.5 var(--body); letter-spacing:.22em; color:var(--mute); }
+  body:not(.sp-playing) #match-phase { display:none; }
   /* Damage numbers, damage-direction arc and the hit vignette. */
   #fx-layer { position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:8; }
   .fx-num { position:absolute; left:0; top:0; white-space:nowrap; pointer-events:none;
@@ -240,7 +254,7 @@
 </style>
   <link rel="stylesheet" href="css/menu.css?v=7">
   <link rel="stylesheet" href="css/lobby.css?v=2">
-  <link rel="stylesheet" href="css/hub.css?v=8">
+  <link rel="stylesheet" href="css/hub.css?v=9">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -502,6 +516,8 @@
 <div id="slots"><i>1 RIFLE</i><i>2 PISTOL</i><i>3 KNIFE</i><i>4 GRENADE</i></div>
 <div id="mp-status"></div>
 <div id="killfeed"></div>
+<div id="minimap" hidden><canvas id="minimap-canvas" width="128" height="128" role="img" aria-label="Minimap"></canvas><small id="minimap-zone">ZONE</small></div>
+<div id="match-phase" class="hide"><b id="mp-title"></b><span id="mp-note"></span></div>
 <div id="duel-status"></div>
 <div id="pad-status" class="pad-hide" aria-live="polite">GAMEPAD CONNECTED</div>
 <div id="hint" class="hidden">CLICK TO LOOK</div>
@@ -519,34 +535,42 @@
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=6"></script>
 <script src="js/juice.js?v=2"></script>
-<script src="js/audio.js?v=3"></script>
+<script src="js/audio.js?v=4"></script>
+<script src="js/handling.js?v=1"></script>
+<script src="js/attachments.js?v=1"></script>
+<script src="js/matchflow.js?v=1"></script>
+<script src="js/competitive.js?v=1"></script>
+<script src="js/social.js?v=1"></script>
+<script src="js/challenges.js?v=1"></script>
+<script src="js/audio-space.js?v=1"></script>
+<script src="js/minimap.js?v=1"></script>
 <script src="js/pickups.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=2"></script>
-<script src="js/battle.js?v=25"></script>
+<script src="js/battle.js?v=26"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=10"></script>
-<script src="js/weapon.js?v=24"></script>
+<script src="js/weapon.js?v=25"></script>
 <script src="js/grab.js?v=4"></script>
 <script src="js/combat.js?v=1"></script>
 <script src="js/crosshair.js?v=1"></script>
 <script src="js/quality.js?v=5"></script>
 <script src="js/tracks.js?v=3"></script>
-<script src="js/progress.js?v=1"></script>
+<script src="js/progress.js?v=2"></script>
 <script src="js/operators.js?v=1"></script>
 <script src="js/battlepass.js?v=1"></script>
 <script src="js/modes.js?v=1"></script>
 <script src="js/gadgets.js?v=1"></script>
 <script src="js/ai-roles.js?v=1"></script>
 <script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=8"></script>
-<script src="js/settings.js?v=3"></script>
+<script src="js/hub.js?v=9"></script>
+<script src="js/settings.js?v=4"></script>
 <script src="js/gamepad.js?v=3"></script>
-<script src="js/keybinds.js?v=3"></script>
-<script src="js/main.js?v=107"></script>
+<script src="js/keybinds.js?v=4"></script>
+<script src="js/main.js?v=108"></script>
 <script src="js/menu.js?v=10"></script>
 </body>
 </html>

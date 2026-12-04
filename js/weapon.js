@@ -73,6 +73,15 @@
     const audio = opts.audio || window.__audio || null;
     const loadout = window.__loadout || null;
     const MODS = loadout ? loadout.mods() : { damage: 1, reload: 1, speed: 1 };
+    // Weapon identity and the equipped attachments: cadence, recoil pattern,
+    // reload style and sprint-to-fire all come from js/handling.js.
+    const HANDLING = window.spHandling || null;
+    const ATTACH = window.__attachments || null;
+    // Attachment recoil is a multiplier on the weapon's own pattern.
+    let recoilMul = 1;
+    const identityOf = (slotIndex) => (HANDLING
+      ? (slotIndex === 0 ? HANDLING.forSlot("rifle", SLOT_DEFS[0].key) : HANDLING.forSlot(SLOT_DEFS[slotIndex].key))
+      : null);
     const GADGETS = window.createGadgets ? window.createGadgets() : null;
     window.__gadgets = GADGETS;
     const variant = window.spVariant ? window.spVariant(savedGun()) : null;
@@ -81,6 +90,18 @@
         key: variant.id, label: variant.label, ammo: variant.ammo, rate: variant.rate,
         damage: variant.damage, reload: variant.reload, recoil: variant.recoil, auto: variant.auto,
       });
+    }
+    // Fold the saved attachment rig into the primary before the first magazine
+    // is built, so the armoury changes the gun on the next deploy.
+    if (ATTACH) {
+      if (ATTACH.slot().weapon !== SLOT_DEFS[0].key) ATTACH.setWeapon(SLOT_DEFS[0].key);
+      const rig = ATTACH.stats();
+      if (rig) {
+        SLOT_DEFS[0].ammo = Math.max(1, rig.mag);
+        SLOT_DEFS[0].reload = rig.reload;
+        const stock = HANDLING ? HANDLING.base(SLOT_DEFS[0].key).recoil.pitch : 0;
+        recoilMul = stock > 0 && rig.recoil ? rig.recoil.pitch / stock : 1;
+      }
     }
     const wnameEl = document.getElementById("wname");
     const slotsEl = document.getElementById("slots");
@@ -213,6 +234,12 @@
     let bloom = 0;
     let shots = 0;
     let hits = 0;
+    // Spray position resets after a beat without firing, which is what makes the
+    // recoil pattern learnable. sprintFor is the settle timer after a sprint.
+    let spray = 0;
+    let sinceShot = 0;
+    let sprintFor = 1;
+    let pendingReload = 0;
     let hitTimer = 0;
     let toastTimer = 0;
     const shakeOff = new BABYLON.Vector3();
@@ -362,6 +389,8 @@
       // The ability fires on its cooldown, the finisher needs a wounded target.
       if (on("ability", "KeyX")) useAbility();
       if (on("finisher", "KeyB") && battle && battle.finisher) battle.finisher();
+      // Tactical reload: keep the round in the chamber and pay less time for it.
+      if (on("reload", "KeyY")) startReload();
       // The grenade payload cycles: frag, flash, EMP, smoke.
       if (on("grenade", "KeyG")) cycleGrenadePayload();
       for (let i = 0; i < 4; i++) if (on("slot" + (i + 1), "Digit" + (i + 1))) switchSlot(i);
@@ -389,6 +418,23 @@
     }
 
     function queueShard() { shardQueued = true; }
+
+    // A manual reload: a tactical one is shorter and keeps the chambered round,
+    // an empty one runs the full cycle. The weapon's identity sets both times.
+    function startReload() {
+      const def = SLOT_DEFS[slot];
+      if (def.reload <= 0 || reloadTimer > 0 || ammo >= def.ammo) return false;
+      const identity = identityOf(slot);
+      const rl = HANDLING && identity ? HANDLING.reloadFor(identity, ammo) : null;
+      reloadTimer = (rl ? rl.seconds : def.reload) * MODS.reload;
+      pendingReload = rl ? rl.to : def.ammo;
+      fireQueued = false;
+      setAmmoText("RELOADING");
+      if (audio && audio.reloadFor) audio.reloadFor(identity || def.key, rl ? rl.kind : "tactical");
+      else if (audio) audio.reload();
+      if (reloadEl) reloadEl.classList.add("on");
+      return true;
+    }
 
     function setAmmoText(text) {
       if (ammoEl) ammoEl.textContent = text;
@@ -427,7 +473,12 @@
       slot = i;
       ammo = ammoLeft[slot];
       reloadTimer = 0;
-      cooldown = 0.2;
+      pendingReload = 0;
+      spray = 0;
+      // Weapon swap time is part of the identity: a DMR takes longer to bring up
+      // than a pistol, so switching is a decision rather than a free reset.
+      const swapTo = HANDLING && identityOf(slot) ? HANDLING.base(identityOf(slot)).swap : 0.2;
+      cooldown = Math.max(0.12, swapTo);
       shake = Math.min(shake + 0.012, 0.12);
       bloom = Math.max(bloom, 5);
       // Slot 0 is always the primary rifle body, whichever variant is loaded.
@@ -606,7 +657,12 @@
           g.mesh.setEnabled(false);
           nadeMat.emissiveColor = BABYLON.Color3.Black();
           if (fx) fx.explosion(at);
-          if (audio) audio.explosion(at);
+          // A blast behind a wall arrives muffled: the room's own colliders
+          // decide how much of it reaches the player.
+          const occ = window.spAudioSpace
+            ? window.spAudioSpace.occlusion(at, player.state.pos, colliders)
+            : null;
+          if (audio) audio.explosion(at, occ);
           // Foliage is thrown away from the blast and springs back.
           if (window.__island && window.__island.wind && window.__island.wind.blast) {
             window.__island.wind.blast(at, 9, 1.4);
@@ -715,10 +771,16 @@
       paintAmmo();
       cooldown = def.rate;
       const rk = def.recoil;
-      // Recoil kicks the view up (camPitch grows downward) and jitters the yaw;
-      // nothing auto-returns, so the player re-centres like in any shooter.
-      player.camPitch = clamp(player.camPitch - RECOIL_PITCH * rk, -1.1, 1.1);
-      player.camYaw += (Math.random() - 0.5) * 2 * RECOIL_YAW * rk;
+      // Recoil is the weapon's own pattern, not one shared number: it climbs,
+      // drifts left then right, and the spray resets when you stop firing.
+      const identity = identityOf(slot);
+      const kick = HANDLING && identity
+        ? HANDLING.recoilAt(identity, spray)
+        : { pitch: RECOIL_PITCH * rk, yaw: 0 };
+      player.camPitch = clamp(player.camPitch - kick.pitch * recoilMul, -1.1, 1.1);
+      player.camYaw += kick.yaw * recoilMul + (Math.random() - 0.5) * RECOIL_YAW * rk;
+      spray += 1;
+      sinceShot = 0;
       shake = Math.min(shake + SHAKE_PER_SHOT * rk, 0.12);
       // FOV punches out for a few frames and the crosshair blooms: the kick you
       // feel even when the camera recoil has already been re-centred by hand.
@@ -747,6 +809,21 @@
         fx.ejectShell(from, new BABYLON.Vector3(Math.cos(f), 0, -Math.sin(f)));
       }
       if (audio) audio.shot(def.key, from);
+      // A round cracking past someone's head is a hit they can feel without
+      // taking damage, so it gets its own cue at the miss point.
+      if (audio && audio.whiz && battle && battle.state) {
+        const st = battle.state();
+        for (const b of st.bots || []) {
+          if (!b.alive) continue;
+          const miss = window.spAudioSpace
+            ? window.spAudioSpace.whizz(from, ray.direction, { x: b.pos[0], y: b.pos[1] + 1.2, z: b.pos[2] })
+            : null;
+          if (miss && miss.active) {
+            audio.whiz({ x: miss.at.x, y: miss.at.y, z: miss.at.z });
+            break;
+          }
+        }
+      }
       if (pick && pick.hit) {
         const n = (pick.getNormal(true) || BABYLON.Axis.Y).normalize();
         const bot = battle ? battle.botOf(pick.pickedMesh) : null;
@@ -894,15 +971,20 @@
       if (reloadTimer > 0) {
         reloadTimer -= dt;
         if (reloadTimer <= 0) {
-          ammo = def.ammo;
+          ammo = Math.min(def.ammo, pendingReload || def.ammo);
+          pendingReload = 0;
           ammoLeft[slot] = ammo;
           paintAmmo();
         }
       } else if (ammo <= 0 && def.reload > 0) {
-        reloadTimer = def.reload * MODS.reload;
+        const identity = identityOf(slot);
+        const rl = HANDLING && identity ? HANDLING.reloadFor(identity, ammo) : null;
+        reloadTimer = (rl ? rl.seconds : def.reload) * MODS.reload;
+        pendingReload = rl ? rl.to : def.ammo;
         setAmmoText("RELOADING");
         fireQueued = false;
-        if (audio) audio.reload();
+        if (audio && audio.reloadFor) audio.reloadFor(identity || def.key, rl ? rl.kind : "empty");
+        else if (audio) audio.reload();
         // The spent magazine leaves the hand and lands on its own.
         if (fx) {
           const f = player.state.facing;
@@ -916,13 +998,25 @@
           );
         }
       } else if ((def.auto && trigger) || fireQueued || (forceFire && def.key === "rifle")) {
-        if (rifleUp && cooldown <= 0) fire();
-        else if (!rifleUp && cooldown <= 0) {
+        const identity = identityOf(slot);
+        const settle = HANDLING && identity ? HANDLING.base(identity).sprintToFire : 0;
+        if (rifleUp && cooldown <= 0 && sprintFor >= settle) fire();
+        else if (rifleUp && sprintFor < settle) {
+          // Sprint-to-fire: the heavier the gun, the longer the settle. Saying
+          // so once is better than a trigger that silently does nothing.
+          if (cooldown <= 0) { cooldown = 0.28; showToast("SPRINTING \u2014 SETTLE"); }
+        } else if (!rifleUp && cooldown <= 0) {
           cooldown = 0.6;
-          showToast("HOLD F TO RAISE " + def.label + " · 1-4 SWITCH");
+          showToast("HOLD F TO RAISE " + def.label + " \u00b7 1-4 SWITCH");
         }
         fireQueued = false;
       }
+      // Sprint state feeds the weapon's own settle timer.
+      if (player.state.grounded && player.state.speed > 4.6) sprintFor = 0;
+      else sprintFor += dt;
+      sinceShot += dt;
+      const sprayReset = HANDLING && identityOf(slot) ? HANDLING.base(identityOf(slot)).recoil.reset : 0.34;
+      if (sinceShot > sprayReset) spray = 0;
       // Says what is missing until the first shot lands, then stays out of the way.
       if (gunHintEl) gunHintEl.classList.toggle("on", !rifleUp && shots === 0);
       // Reload is a UI event, not just a label swap: a bar fills over the 1.45 s.
@@ -1004,6 +1098,7 @@
       selectSlot: (i) => switchSlot(Number(i) || 0),
       cycleGrenadePayload, useAbility, queueShard,
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
+        identity: identityOf(slot), spray, sprintFor: +sprintFor.toFixed(2), reloadTactical: ammo > 0 && def.reload > 0,
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };
   }

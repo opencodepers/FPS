@@ -42,6 +42,9 @@
         '<button data-tab="career" class="is-on">CAREER</button>' +
         '<button data-tab="pass">SEASON</button>' +
         '<button data-tab="armoury">ARMOURY</button>' +
+        '<button data-tab="loadout">LOADOUT</button>' +
+        '<button data-tab="ranked">RANKED</button>' +
+        '<button data-tab="social">SOCIAL</button>' +
         '<button data-tab="modes">MODES</button>' +
         '<button data-tab="settings">SETTINGS</button>' +
         "</nav><section id=\"hub-body\"></section></div>";
@@ -74,8 +77,29 @@
         "<li><b>RATING</b><span>" + rank + " · " + esc(window.rankFor ? window.rankFor(rank) : "BRONZE") + "</span></li>" +
         "<li><b>DAILY</b><span>" + esc(c.daily.label) + " · " + c.daily.progress + "/" + c.daily.goal + "</span></li>" +
         '</ul><h3>MASTERY</h3><ul class="hub-kv">' + mastery + "</ul></div>" +
-        "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul></div></div>"
+        "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul></div></div>" +
+        weeklyBlock()
       );
+    }
+
+    // Weekly challenges, milestones and prestige: the long-horizon layer on top
+    // of the career, read from js/challenges.js.
+    function weeklyBlock() {
+      const ch = window.__challenges;
+      if (!ch || !progress) return "";
+      const c = progress.line();
+      ch.refresh(c);
+      const rows = ch.weekly(c).map((w) =>
+        '<li class="' + (w.done ? "on" : "") + '"><b>' + esc(w.label) + "</b><span>" + w.progress + "/" + w.goal + "</span>" +
+        (w.claimed ? "<em>CLAIMED</em>" : w.done ? '<button class="set-toggle" data-weekly="' + w.id + '">CLAIM</button>' : "<em>" + w.progress + "/" + w.goal + "</em>") + "</li>").join("");
+      const ms = ch.milestones(c).filter((m) => m.done || m.progress > 0).slice(0, 6).map((m) =>
+        '<li class="' + (m.done ? "on" : "") + '"><b>' + esc(m.label) + "</b><span>" + m.progress + "/" + m.goal + "</span>" +
+        (m.claimed ? "<em>CLAIMED</em>" : m.done ? '<button class="set-toggle" data-milestone="' + m.id + '">CLAIM</button>' : "") + "</li>").join("");
+      const pr = ch.prestige(c);
+      return '<div class="hub-cols"><div><h3>WEEKLY CHALLENGES</h3><ul class="hub-rows">' + (rows || "<li><span>LOADING</span></li>") + "</ul></div>" +
+        '<div><h3>MILESTONES</h3><ul class="hub-rows">' + (ms || "<li><span>NONE YET</span></li>") + "</ul>" +
+        '<h3>PRESTIGE</h3><p class="hub-note">' + pr.count + " STARS \u00b7 NEXT AT LEVEL " + pr.goal + "</p>" +
+        (pr.can ? '<button class="hub-primary" data-prestige-career="1">TAKE PRESTIGE</button>' : "") + "</div></div>";
     }
 
     function passView() {
@@ -137,6 +161,105 @@
       );
     }
 
+    // ---- ranked ladder ----------------------------------------------------
+    function rankedView() {
+      const comp = window.__competitive;
+      if (!comp) return '<p class="hub-empty">NO RANKED DATA</p>';
+      const l = comp.line();
+      const p = comp.personal();
+      const hist = l.history.slice(0, 8).map((e) =>
+        '<li class="' + (e.win ? "win" : "loss") + '"><b>' + (e.win ? "WIN" : e.draw ? "DRAW" : "LOSS") +
+        "</b><span>" + e.kills + "/" + e.deaths + " \u00b7 " + esc(e.mode) + "</span><em>" +
+        (e.delta >= 0 ? "+" : "") + e.delta + "</em></li>").join("");
+      const board = comp.leaderboard().map((r) =>
+        '<li class="' + (r.self ? "is-on" : "") + '"><b>' + r.place + "</b><span>" + esc(r.name) +
+        "</span><em>" + r.rating + " \u00b7 " + esc(r.rank) + "</em></li>").join("");
+      const placement = l.placed ? ""
+        : '<p class="hub-note">' + l.placementLeft + " PLACEMENT MATCHES LEFT \u2014 WINS MOVE FURTHER UNTIL YOU ARE RANKED.</p>";
+      return (
+        '<div class="hub-hero"><div class="hub-lvl" style="color:' + esc(l.rank.color) + '">' + esc(l.rank.name.slice(0, 3)) + '</div>' +
+        "<div><b>" + esc(l.rank.label) + " \u00b7 " + l.rating + ' SR</b>' +
+        '<span>PEAK ' + l.peak + " \u00b7 SEASON " + l.season + " \u00b7 STREAK " + l.streak + " (BEST " + l.bestStreak + ")</span>" +
+        '<i class="hub-bar"><u style="width:' + Math.round((l.rank.into / l.rank.need) * 100) + '%"></u></i></div></div>' +
+        placement +
+        '<div class="hub-cols"><div><h3>FORM</h3><ul class="hub-kv">' +
+        "<li><b>WINS / LOSSES</b><span>" + l.wins + " / " + l.losses + "</span></li>" +
+        "<li><b>WIN RATE</b><span>" + l.winRate + "%</span></li>" +
+        "<li><b>K/D</b><span>" + (p.kd == null ? "\u2014" : p.kd) + "</span></li>" +
+        "<li><b>RECENT</b><span>" + esc(p.form || "\u2014") + "</span></li>" +
+        "<li><b>AVG SR</b><span>" + (p.avgDelta == null ? "\u2014" : (p.avgDelta >= 0 ? "+" : "") + p.avgDelta) + "</span></li>" +
+        '</ul><h3>RECENT SERIES</h3><ul class="hub-rows">' + (hist || '<li><span>NO SERIES YET</span></li>') + "</ul></div>" +
+        '<div><h3>LEADERBOARD</h3><ul class="hub-rows">' + board + "</ul></div></div>"
+      );
+    }
+
+    // ---- saved loadouts and attachments ----------------------------------
+    function loadoutView() {
+      const at = window.__attachments;
+      if (!at) return '<p class="hub-empty">NO ARMOURY DATA</p>';
+      const snap = at.snapshot();
+      const cur = snap.slots[snap.active];
+      const stats = cur.stats;
+      const slotChips = snap.slots.map((s) =>
+        '<button class="hub-chip ' + (s.active ? "is-on" : "") + '" data-loadout="' + s.index + '">' + (s.index + 1) + " " + esc(s.name) + "</button>").join("");
+      const weapons = (window.SP_WEAPON_VARIANTS || []).map((v) =>
+        '<button class="hub-chip ' + (v.id === cur.weapon ? "is-on" : "") + '" data-lgun="' + v.id + '">' + esc(v.name) + "</button>").join("");
+      const slots = (at.SLOTS || []).map((slot) => {
+        const list = at.catalogue(cur.weapon, slot);
+        const chips = list.map((a) =>
+          '<button class="hub-chip ' + (cur.attachments[slot] === a.id ? "is-on" : "") + '" data-attach="' + a.id + '">' + esc(a.name) + "</button>").join("");
+        return '<h4 class="set-sub">' + esc(at.SLOT_LABEL[slot]) + "</h4><div class=\"hub-chips\">" + chips +
+          '<button class="hub-chip" data-unequip="' + slot + '">NONE</button></div>';
+      }).join("");
+      const row = (label, value) => '<li><b>' + label + "</b><span>" + value + "</span></li>";
+      const base = window.spHandling ? window.spHandling.sheet(cur.weapon) : stats;
+      const cmp = at.compare(stats, base);
+      const cmpRows = cmp.slice(0, 6).map((r) =>
+        '<li><b>' + r.label + '</b><span class="' + (r.winner > 0 ? "up" : r.winner < 0 ? "down" : "") + '">' + r.a + " / " + r.b + "</span></li>").join("");
+      return (
+        '<p class="hub-note">ATTACHMENTS CHANGE HANDLING ONLY \u2014 NEVER DAMAGE. LOADOUTS APPLY ON THE NEXT DEPLOY.</p>' +
+        '<div class="hub-chips">' + slotChips + '</div>' +
+        '<h3>PRIMARY</h3><div class="hub-chips">' + weapons + "</div>" +
+        '<div class="hub-cols"><div><h3>ATTACHMENTS</h3>' + slots + "</div>" +
+        '<div><h3>' + esc(cur.name) + " STATS</h3><ul class=\"hub-kv\">" +
+        row("MAGAZINE", stats.mag + " RND") + row("CADENCE", stats.rpm + " RPM") +
+        row("RELOAD", stats.reload.toFixed(2) + "s") + row("TACTICAL", stats.tactical.toFixed(2) + "s") +
+        row("ADS", stats.ads.toFixed(2) + "s") + row("SPRINT FIRE", stats.sprintToFire.toFixed(2) + "s") +
+        row("MOBILITY", stats.move.toFixed(2) + "x") +
+        '</ul><h3>VS STOCK (RIG / BASE)</h3><ul class="hub-kv">' + cmpRows + "</ul></div></div>"
+      );
+    }
+
+    // ---- social -----------------------------------------------------------
+    function socialView() {
+      const soc = window.__social;
+      if (!soc) return '<p class="hub-empty">NO SOCIAL DATA</p>';
+      const party = soc.party();
+      const friends = soc.friends();
+      const recent = soc.recent(6);
+      const friendRows = friends.length ? friends.map((f) =>
+        '<li><b>' + esc(f.name) + '</b><span>FRIEND</span><em><button class="set-toggle" data-unfriend="' + esc(f.name) + '">REMOVE</button></em></li>').join("")
+        : '<li><span>NO FRIENDS YET</span></li>';
+      const recentRows = recent.length ? recent.map((r) =>
+        '<li><b>' + esc(r.name) + '</b><span>' + r.matches + " MATCH" + (r.matches === 1 ? "" : "ES") + '</span><em>' +
+        (r.friend ? "ADDED" : '<button class="set-toggle" data-friend="' + esc(r.name) + '">ADD</button>') +
+        '<button class="set-toggle" data-report="' + esc(r.name) + '">REPORT</button></em></li>').join("")
+        : '<li><span>NO RECENT PLAYERS</span></li>';
+      const partyBox = party
+        ? '<div class="hub-code"><small>PARTY CODE</small><b>' + esc(party.code) + '</b><span>' + party.members.length + " MEMBERS \u00b7 LEADER " + esc(party.leader) + '</span>' +
+          '<div class="hub-chips"><button class="hub-chip" data-party="leave">LEAVE</button>' +
+          party.invites.map((n) => '<button class="hub-chip" data-accept="' + esc(n) + '">ACCEPT ' + esc(n) + '</button>').join("") + "</div></div>"
+        : '<div class="hub-code\"><small>NO PARTY</small><b>\u2014</b><span>CREATE A CODE OR JOIN ONE BELOW</span>' +
+          '<div class="hub-chips"><button class="hub-chip" data-party="create">CREATE PARTY</button></div></div>';
+      return (
+        '<p class="hub-note">FRIENDS, PARTIES AND REPORTS STAY ON THIS DEVICE. A PARTY CODE IS THE MULTIPLAYER ROOM TO JOIN.</p>' +
+        partyBox +
+        '<div class="hub-cols"><div><h3>FRIENDS</h3><ul class="hub-rows">' + friendRows + '</ul></div>' +
+        '<div><h3>RECENT PLAYERS</h3><ul class="hub-rows">' + recentRows + "</ul>" +
+        '<div class="hub-chips"><input class="set-text" data-party-code maxlength="10" placeholder="PARTY CODE"><button class="hub-chip" data-party="join">JOIN</button></div></div></div>'
+      );
+    }
+
     function modesView() {
       const modes = window.SP_MODES || {};
       const order = window.SP_MODE_ORDER || Object.keys(modes);
@@ -149,7 +272,10 @@
           "<b>" + esc(m.name) + "</b><small>" + esc(m.short) + "</small><span>" + esc(m.desc) + "</span>" +
           "<em>" + (m.dummies ? "PRACTICE" : m.respawn === Infinity ? "NO RESPAWN" : "RESPAWN " + m.respawn + "s") + "</em></button>";
       }).join("");
-      return '<p class="hub-note">MODES APPLY WHEN YOU DEPLOY FROM THE LOBBY.</p><div class="hub-ops">' + list + "</div>";
+      const spawns = (window.SP_SPAWN_ZONES || []).map((z) =>
+        '<button class="hub-chip ' + ((window.__spawnChoice || 0) === z.id ? "is-on" : "") + '" data-spawn="' + z.id + '" title="' + esc(z.blurb) + '">' + esc(z.name) + "</button>").join("");
+      return '<p class="hub-note">MODES AND SPAWNS APPLY WHEN YOU DEPLOY FROM THE LOBBY.</p><div class="hub-ops">' + list + "</div>" +
+        '<h3>SPAWN ZONE</h3><div class="hub-chips">' + spawns + "</div>";
     }
 
     function keybindRows() {
@@ -347,6 +473,7 @@
         return '<div class="set-group"><h3>INTERFACE</h3>' +
           range("hudOpacity", "HUD OPACITY") +
           range("hudScale", "HUD SCALE") +
+          toggle("minimap", "MINIMAP") +
           "</div>" +
           '<p class="hub-note">HUD SCALE AND OPACITY APPLY TO THE MATCH HUD; THE MENU ALWAYS STAYS LEGIBLE.</p>';
       }
@@ -391,8 +518,14 @@
         : setTab === "controls" ? controlsView()
         : combatView();
 
+      const profs = (settings.profiles ? settings.profiles() : []).map((p) =>
+        '<div class="hub-chips"><b style="min-width:64px">PROFILE ' + (p.index + 1) + '</b>' +
+        '<button class="hub-chip" data-profile-save="' + p.index + '">SAVE</button>' +
+        '<button class="hub-chip" data-profile-load="' + p.index + '"' + (p.saved ? "" : " disabled") + '>LOAD</button>' +
+        '<span class="hub-note">' + (p.saved ? "SAVED" : "EMPTY") + "</span></div>").join("");
       return '<p class="hub-note">SAVED ON THIS DEVICE. EVERYTHING APPLIES IMMEDIATELY.</p>' +
         tabs + page +
+        '<div class="set-group"><h3>SETTINGS PROFILES</h3>' + profs + "</div>" +
         '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>';
     }
 
@@ -415,6 +548,9 @@
       body.innerHTML = tab === "career" ? careerView()
         : tab === "pass" ? passView()
         : tab === "armoury" ? armouryView()
+        : tab === "loadout" ? loadoutView()
+        : tab === "ranked" ? rankedView()
+        : tab === "social" ? socialView()
         : tab === "settings" ? settingsView()
         : modesView();
       if (tab === "settings") {
@@ -494,6 +630,72 @@
       if (toggle && settings) { settings.set(toggle.dataset.toggle, !settings.get()[toggle.dataset.toggle]); return render(); }
       const reset = t.closest("[data-reset]");
       if (reset && settings) { settings.reset(); return render(); }
+      const profSave = t.closest("[data-profile-save]");
+      if (profSave && settings && settings.saveProfile) { settings.saveProfile(profSave.dataset.profileSave); return render(); }
+      const profLoad = t.closest("[data-profile-load]");
+      if (profLoad && settings && settings.loadProfile) { settings.loadProfile(profLoad.dataset.profileLoad); return render(); }
+      const loadoutBtn = t.closest("[data-loadout]");
+      if (loadoutBtn && window.__attachments) { window.__attachments.setActive(Number(loadoutBtn.dataset.loadout)); return render(); }
+      const lgun = t.closest("[data-lgun]");
+      if (lgun && window.__attachments) {
+        window.__attachments.setWeapon(lgun.dataset.lgun);
+        try { localStorage.setItem("shatter.gun", lgun.dataset.lgun); } catch (err) { /* ignore */ }
+        return render();
+      }
+      const attach = t.closest("[data-attach]");
+      if (attach && window.__attachments) {
+        const at = window.__attachments;
+        const id = attach.dataset.attach;
+        const found = (at.ATTACHMENTS || []).find((x) => x.id === id);
+        if (found) {
+          if (at.slot().attachments[found.slot] === id) at.unequip(found.slot);
+          else at.equip(id);
+        }
+        return render();
+      }
+      const unequip = t.closest("[data-unequip]");
+      if (unequip && window.__attachments) { window.__attachments.unequip(unequip.dataset.unequip); return render(); }
+      const spawnBtn = t.closest("[data-spawn]");
+      if (spawnBtn) {
+        window.__spawnChoice = Number(spawnBtn.dataset.spawn) || 0;
+        try { localStorage.setItem("shatter.spawn", String(window.__spawnChoice)); } catch (err) { /* ignore */ }
+        return render();
+      }
+      const friendBtn = t.closest("[data-friend]");
+      if (friendBtn && window.__social) { window.__social.addFriend(friendBtn.dataset.friend); return render(); }
+      const unfriendBtn = t.closest("[data-unfriend]");
+      if (unfriendBtn && window.__social) { window.__social.removeFriend(unfriendBtn.dataset.unfriend); return render(); }
+      const reportBtn = t.closest("[data-report]");
+      if (reportBtn && window.__social) { window.__social.report(reportBtn.dataset.report, "PLAYER REPORT"); return render(); }
+      const acceptBtn = t.closest("[data-accept]");
+      if (acceptBtn && window.__social) { window.__social.acceptInvite(acceptBtn.dataset.accept); return render(); }
+      const partyBtn = t.closest("[data-party]");
+      if (partyBtn && window.__social) {
+        const action = partyBtn.dataset.party;
+        if (action === "create") window.__social.createParty("YOU");
+        else if (action === "leave") window.__social.leaveParty("YOU");
+        else if (action === "join") {
+          const input = body.querySelector("[data-party-code]");
+          const result = window.__social.joinParty(input ? input.value : "", "YOU");
+          if (!result.ok && input) input.value = "";
+        }
+        return render();
+      }
+      const weeklyBtn = t.closest("[data-weekly]");
+      if (weeklyBtn && window.__challenges && progress) {
+        window.__challenges.claim(weeklyBtn.dataset.weekly, progress.line(), (n) => progress.addXp(n));
+        return render();
+      }
+      const milestoneBtn = t.closest("[data-milestone]");
+      if (milestoneBtn && window.__challenges && progress) {
+        window.__challenges.claimMilestone(milestoneBtn.dataset.milestone, progress.line(), (n) => progress.addXp(n));
+        return render();
+      }
+      const careerPrestige = t.closest("[data-prestige-career]");
+      if (careerPrestige && window.__challenges && progress) {
+        window.__challenges.takePrestige(progress.line());
+        return render();
+      }
       const gun = t.closest("[data-gun]");
       if (gun) {
         try { localStorage.setItem("shatter.gun", gun.dataset.gun); } catch (err) { /* ignore */ }

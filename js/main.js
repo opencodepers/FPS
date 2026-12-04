@@ -138,9 +138,23 @@
   window.__crosshair = crosshair;
   const combat = window.createCombat ? window.createCombat({ settings }) : null;
   window.__combat = combat;
+  // Systems layer: armoury and saved loadouts, match flow, the ranked ladder,
+  // social state and the weekly challenges. All of it is local and saved.
+  const attachments = window.createAttachments ? window.createAttachments() : null;
+  window.__attachments = attachments;
+  const matchflow = window.createMatchFlow ? window.createMatchFlow() : null;
+  window.__matchflow = matchflow;
+  const competitive = window.createCompetitive ? window.createCompetitive() : null;
+  window.__competitive = competitive;
+  const social = window.createSocial ? window.createSocial() : null;
+  window.__social = social;
+  const challenges = window.createChallenges ? window.createChallenges() : null;
+  window.__challenges = challenges;
+  try { window.__spawnChoice = Number(localStorage.getItem("shatter.spawn") || 0) || 0; } catch (e) { window.__spawnChoice = 0; }
   const hub = window.createHub
     ? window.createHub({
         progress, pass: seasonPass, loadout, settings, keys: keybinds,
+        competitive, social, challenges, attachments,
         onMode: (id) => {
           window.__spModeId = id;
           if (window.__spInMatch) return;
@@ -284,6 +298,23 @@
   let handBone = null;
   let gunOffset = null;
   let rifleBarrel = null;
+  let minimap = null;
+  let flowStarted = false;
+  let spaceAcc = 0;
+  const phaseEl = document.getElementById("match-phase");
+  const phaseTitle = document.getElementById("mp-title");
+  const phaseNote = document.getElementById("mp-note");
+  // Warmup and the deployment count, painted from the flow's own copy.
+  function paintFlow() {
+    if (!phaseEl || !matchflow) return;
+    const st = matchflow.state();
+    const show = st.phase === "warmup" || st.phase === "countdown";
+    phaseEl.classList.toggle("hide", !show);
+    if (!show) return;
+    const p = matchflow.presentation();
+    if (phaseTitle) phaseTitle.textContent = p.title;
+    if (phaseNote) phaseNote.textContent = p.tag + (p.note ? " \u00b7 " + p.note : "");
+  }
   const gunProbe = /[?&]gunprobe=1/.test(location.search);
   let probeFrames = 0;
 
@@ -555,7 +586,7 @@
     window.__pickups = pickups;
 
     // The shield/Shard skirmish: two squads, every fighter on a shield core.
-    battle = window.createBattle(scene, camera, { player, arena, pickups });
+    battle = window.createBattle(scene, camera, { player, arena, pickups, flow: matchflow });
     window.__battle = battle;
     if (pickups) pickups.setBattle(battle);
     // Destruction runs the room's damage model and needs the fighters so a
@@ -585,6 +616,15 @@
       colliders: arena.colliders, destruction,
     });
     window.__weapon = weapon;
+    minimap = window.createMinimap
+      ? window.createMinimap({
+          canvas: document.getElementById("minimap-canvas"),
+          battle, player, settings,
+          span: (arena.bounds && arena.bounds.size) || 46,
+        })
+      : null;
+    const zoneEl = document.getElementById("minimap-zone");
+    if (zoneEl) zoneEl.textContent = String(mapName || "arena").toUpperCase();
 
     // Carry and fling: hold R on a prop, release to throw it.
     grab = window.createGrab
@@ -766,7 +806,24 @@
         camera.position.y += Math.sin(breathe * 1.7) * 0.0045;
         camera.position.x += Math.sin(breathe * 0.9) * 0.003;
       }
+      // Match flow ticks before the battle asks to start, so the warmup and the
+      // deployment count hold the spawns shut rather than a bare timer.
+      if (matchflow) {
+        if (playing && !flowStarted) { flowStarted = true; matchflow.deploy(window.__spawnChoice || 0); }
+        if (!playing && flowStarted) { flowStarted = false; matchflow.reset(); }
+        if (flowStarted) matchflow.tick(rawDt);
+        paintFlow();
+      }
       if (battle) battle.update(dt);
+      if (minimap) minimap.update();
+      // The room/outdoor tail follows the listener, not every sound.
+      if (audio && audio.setSpace && window.spAudioSpace) {
+        spaceAcc += dt;
+        if (spaceAcc >= 0.4) {
+          spaceAcc = 0;
+          audio.setSpace(window.spAudioSpace.zoneFor(mapName, player.state.pos));
+        }
+      }
       if (pickups) pickups.update(dt);
       if (net) net.update(dt);
       if (grab) grab.update(dt);

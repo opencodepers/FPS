@@ -23,6 +23,7 @@
     padTrigger: 0.35,
     hudOpacity: 1,
     hudScale: 1,
+    minimap: true,
 
     // ---- combat feedback: hit confirmations -------------------------------
     hitmarkers: true,
@@ -106,7 +107,7 @@
     "hitmarkers", "hitHeadMarker", "hitElimMarker", "hitSound",
     "dmgNumbers", "dmgTotal",
     "dmgDirection", "enemyHealth", "shieldBreakFx", "lowHealthWarn", "multikill", "killfeed",
-    "crosshair", "cxDynamic",
+    "crosshair", "cxDynamic", "minimap",
   ];
 
   const COLOR_RE = /^#[0-9a-f]{6}$/i;
@@ -281,7 +282,47 @@
       return get();
     }
 
-    return { get, set, reset, apply, onChange: (fn) => listeners.push(fn), DEFAULTS, KEY, RANGES, COLORS, ENUMS };
+    // ---- settings profiles -------------------------------------------------
+    // Three named slots, so a player can keep a "competitive" and a "cinematic"
+    // setup without rebuilding both by hand. Only known keys are restored, so
+    // an old profile can never inject a stale field.
+    const PROFILE_KEY = "shatter.settings.profiles.v1";
+    function readProfiles() {
+      try {
+        const raw = localStorage.getItem(PROFILE_KEY);
+        const list = raw ? JSON.parse(raw) : [];
+        return Array.isArray(list) ? list.slice(0, 3) : [];
+      } catch (e) { return []; }
+    }
+    function writeProfiles(list) {
+      try { localStorage.setItem(PROFILE_KEY, JSON.stringify(list.slice(0, 3))); } catch (e) { /* storage off */ }
+    }
+    function profiles() {
+      const list = readProfiles();
+      return [0, 1, 2].map((i) => ({ index: i, saved: !!(list[i] && list[i].saved), savedAt: list[i] ? list[i].savedAt : null }));
+    }
+    function saveProfile(i) {
+      const idx = clamp(Math.round(Number(i) || 0), 0, 2);
+      const list = readProfiles();
+      list[idx] = { saved: true, savedAt: Date.now(), values: get() };
+      writeProfiles(list);
+      return true;
+    }
+    function loadProfile(i) {
+      const idx = clamp(Math.round(Number(i) || 0), 0, 2);
+      const list = readProfiles();
+      const prof = list[idx];
+      if (!prof || !prof.values) return false;
+      s = Object.assign({}, DEFAULTS);
+      for (const key of Object.keys(DEFAULTS)) {
+        if (prof.values[key] !== undefined) s[key] = prof.values[key];
+      }
+      save();
+      apply();
+      return true;
+    }
+
+    return { get, set, reset, apply, onChange: (fn) => listeners.push(fn), profiles, saveProfile, loadProfile, DEFAULTS, KEY, RANGES, COLORS, ENUMS };
   }
 
   window.createSettings = create;

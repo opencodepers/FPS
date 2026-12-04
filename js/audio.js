@@ -53,6 +53,13 @@
     let musicBus = null;
     let sfxVolume = 1;
     let musicVolume = 0.3;
+    // Room tail on a parallel send: a short feedback delay, tuned by
+    // js/audio-space.js from the map and the listener's position.
+    let roomDelay = null;
+    let roomFeedback = null;
+    let roomTone = null;
+    let roomWet = null;
+    let spaceKind = "outdoor";
     let music = null;
     const bank = {};       // group -> [AudioBuffer]
     const last = {};       // gate timestamps
@@ -78,6 +85,22 @@
       musicBus = ctx.createGain();
       musicBus.gain.value = musicVolume;
       musicBus.connect(master);
+      // The send is fed post-bus so every effect shares one room.
+      roomDelay = ctx.createDelay(0.5);
+      roomDelay.delayTime.value = 0.07;
+      roomFeedback = ctx.createGain();
+      roomFeedback.gain.value = 0.22;
+      roomTone = ctx.createBiquadFilter();
+      roomTone.type = "lowpass";
+      roomTone.frequency.value = 4200;
+      roomWet = ctx.createGain();
+      roomWet.gain.value = 0.1;
+      sfxBus.connect(roomDelay);
+      roomDelay.connect(roomTone);
+      roomTone.connect(roomFeedback);
+      roomFeedback.connect(roomDelay);
+      roomTone.connect(roomWet);
+      roomWet.connect(master);
       noiseBuf = ctx.createBuffer(1, Math.floor(ctx.sampleRate * 1.2), ctx.sampleRate);
       const data = noiseBuf.getChannelData(0);
       for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
@@ -251,11 +274,16 @@
       noise({ pos, dur: 0.09, type: "bandpass", f0: 1800, f1: 900, q: 2, gain: 0.2 });
     }
 
-    function explosion(pos) {
+    // `occ` is the occlusion result from js/audio-space.js: a blast behind a wall
+    // keeps its low end and loses the crack that carries.
+    function explosion(pos, occ) {
       if (!ctx || muted) return;
-      noise({ pos, dur: 1.15, type: "lowpass", f0: 900, f1: 70, q: 0.9, gain: 0.95 });
-      noise({ pos, dur: 0.4, type: "bandpass", f0: 320, q: 0.5, gain: 0.55 });
-      tone({ pos, type: "sine", f0: 84, f1: 26, dur: 0.9, gain: 0.8 });
+      const o = occ || {};
+      const gain = o.gain == null ? 1 : Math.max(0.05, Math.min(1, o.gain));
+      const top = o.lowpass && o.lowpass < 9000 ? Math.min(900, o.lowpass * 0.12) : 900;
+      noise({ pos, dur: 1.15, type: "lowpass", f0: top, f1: 70, q: 0.9, gain: 0.95 * gain });
+      noise({ pos, dur: 0.4, type: "bandpass", f0: 320, q: 0.5, gain: 0.55 * gain });
+      tone({ pos, type: "sine", f0: 84, f1: 26, dur: 0.9, gain: 0.8 * gain });
     }
 
     function whiz(pos) {
@@ -286,12 +314,26 @@
       noise({ pos, dur: 0.35, type: "highpass", f0: 2200, gain: 0.3 });
     }
 
-    function reload() {
+    // Tactical reloads are shorter and keep the chambered round; an empty
+    // reload adds the charging handle. The weapon passes its own identity, so a
+    // shotgun and a DMR do not share one magazine sound.
+    function reload(kind) {
       if (!ctx || muted) return;
-      // Mag out, then mag in, timed to the 1.45 s rifle reload.
-      noise({ dur: 0.05, type: "highpass", f0: 2600, gain: 0.22 });
-      noise({ dur: 0.06, type: "highpass", f0: 1900, gain: 0.2, delay: 0.55 });
-      noise({ dur: 0.05, type: "highpass", f0: 3200, gain: 0.26, delay: 1.05 });
+      const empty = kind === "empty";
+      const pitch = kind === "shotgun" ? 0.82 : kind === "sniper" ? 0.9 : 1;
+      noise({ dur: 0.05, type: "highpass", f0: 2600 * pitch, gain: 0.22 });
+      noise({ dur: 0.06, type: "highpass", f0: 1900 * pitch, gain: 0.2, delay: empty ? 0.55 : 0.4 });
+      noise({ dur: 0.05, type: "highpass", f0: 3200 * pitch, gain: 0.26, delay: empty ? 1.05 : 0.72 });
+      if (empty) {
+        tone({ type: "triangle", f0: 320, f1: 190, dur: 0.09, gain: 0.12, delay: 1.12 });
+        noise({ dur: 0.07, type: "bandpass", f0: 2400, f1: 1200, q: 2.4, gain: 0.14, delay: 1.2 });
+      }
+    }
+
+    function reloadFor(weapon, kind) {
+      const w = String(weapon || "ar");
+      const flavour = w === "shotgun" ? "shotgun" : w === "sniper" ? "sniper" : kind === "empty" ? "empty" : "tactical";
+      reload(flavour);
     }
 
     function switchTo() {
@@ -429,7 +471,21 @@
       const n = Number(v);
       sfxVolume = Math.max(0, Math.min(1, Number.isFinite(n) ? n : sfxVolume));
       if (sfxBus) sfxBus.gain.value = sfxVolume;
+      if (roomWet) roomWet.gain.value = Math.min(0.6, roomWet.gain.value);
       return sfxVolume;
+    }
+
+    // Zone reverb: a room is short and tight, outdoors is a long quiet tail.
+    // Called a few times a second with the listener's zone, not per sound.
+    function setSpace(zone) {
+      const z = zone || {};
+      spaceKind = z.kind || "outdoor";
+      if (!ctx || !roomWet) return spaceKind;
+      const wet = z.wet == null ? 0.1 : z.wet;
+      roomWet.gain.value = wet * Math.max(0.2, sfxVolume);
+      roomFeedback.gain.value = Math.max(0.05, Math.min(0.5, z.decay == null ? 0.2 : z.decay));
+      roomTone.frequency.value = Math.max(600, Math.min(9000, z.lowpass || 4200));
+      return spaceKind;
     }
 
     function setMusicVolume(v) {
@@ -443,9 +499,10 @@
 
     return {
       shot, knife, throwNade, bounce, explosion, whiz, impact, hit, shatter,
-      reload, switchTo, step, hurt, dissolve,
+      reload, reloadFor, switchTo, step, hurt, dissolve,
       confirm, elim, lowHp, shieldBreak,
-      setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume,
+      setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume, setSpace,
+      get space() { return spaceKind; },
       get volume() { return volume; },
       get sfxVolume() { return sfxVolume; },
       get musicVolume() { return musicVolume; },

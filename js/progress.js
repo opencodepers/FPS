@@ -233,6 +233,7 @@
         heads: s.heads,
         matches: s.matches,
         wins: s.wins,
+        shatters: s.shatters,
         daily: {
           id: s.daily.id,
           label: def.label,

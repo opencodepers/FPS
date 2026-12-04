@@ -68,7 +68,38 @@
     return r.spread * 0.01 * (moving ? 1.5 : 1);
   }
 
+  // A hurt bot that is not a rusher breaks contact instead of trading to zero.
+  // Distance matters: retreating at range just gives the enemy a free lane.
+  function shouldRetreat(role, healthFrac, distanceToEnemy) {
+    const r = ROLES[role] || ROLES.support;
+    if (r.id === "dummy") return false;
+    if (healthFrac > 0.3) return false;
+    if (r.id === "rusher" && healthFrac > 0.14) return false;
+    return distanceToEnemy < 18;
+  }
+
+  // Difficulty scaling: bots get sharper with career level, and TRAINING stays
+  // deliberately forgiving. The numbers are small on purpose; a bot that never
+  // misses is not difficulty, it is a wall.
+  function difficulty(level, mode) {
+    const lvl = Math.max(1, Number(level) || 1);
+    const aim = mode === "training" ? 0.7 : Math.min(1.3, 0.84 + lvl * 0.012);
+    return {
+      aim,
+      rate: Math.min(1.3, 0.92 + lvl * 0.008),
+      aggression: Math.min(1.25, 0.96 + lvl * 0.006),
+    };
+  }
+
+  // Grenade window: close enough to land, far enough not to suicide.
+  function nadeReady(distance, cooldown) {
+    return cooldown <= 0 && distance > 7 && distance < 18;
+  }
+
   window.SP_AI_ROLES = ROLES;
+  window.aiShouldRetreat = shouldRetreat;
+  window.aiDifficulty = difficulty;
+  window.aiNadeReady = nadeReady;
   window.assignAiRoles = assignRoles;
   window.aiCoverScore = coverScore;
   window.aiFlankPoint = flankPoint;
