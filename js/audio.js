@@ -320,6 +320,45 @@
       tone({ type: "sine", f0: 90, f1: 55, dur: 0.16, gain: 0.3 });
     }
 
+    // ---- combat feedback --------------------------------------------------
+    // Hit confirmation: a short tick that rises in pitch with the quality of
+    // the hit, so body, head and shield reads are distinguishable without a
+    // sample bank.
+    function confirm(kind) {
+      if (!ctx || muted) return;
+      if (!gate("confirm", 35)) return;
+      if (kind === "crit") {
+        tone({ type: "square", f0: 1180, f1: 1560, dur: 0.055, gain: 0.075 });
+      } else if (kind === "shield") {
+        tone({ type: "triangle", f0: 740, f1: 620, dur: 0.07, gain: 0.08 });
+      } else if (kind === "elim") {
+        tone({ type: "triangle", f0: 620, f1: 940, dur: 0.16, gain: 0.14 });
+        tone({ type: "sine", f0: 940, f1: 1240, dur: 0.2, gain: 0.1, delay: 0.07 });
+      } else {
+        tone({ type: "sine", f0: 980, f1: 900, dur: 0.045, gain: 0.06 });
+      }
+    }
+
+    function elim(streak) {
+      if (!ctx || muted) return;
+      const n = Math.max(1, Math.min(4, streak || 1));
+      for (let i = 0; i < n; i++) {
+        tone({ type: "triangle", f0: 520 + i * 180, f1: 700 + i * 180, dur: 0.12, gain: 0.1, delay: i * 0.07 });
+      }
+    }
+
+    function lowHp() {
+      if (!ctx || muted) return;
+      if (!gate("lowhp", 1600)) return;
+      tone({ type: "sine", f0: 190, f1: 120, dur: 0.22, gain: 0.13 });
+    }
+
+    function shieldBreak() {
+      if (!ctx || muted) return;
+      noise({ dur: 0.32, type: "highpass", f0: 2400, f1: 5200, gain: 0.24, attack: 0.01 });
+      tone({ type: "triangle", f0: 1320, f1: 420, dur: 0.26, gain: 0.16 });
+    }
+
     function setMuted(on) {
       muted = !!on;
       if (master) master.gain.value = muted ? 0 : volume;
@@ -405,6 +444,7 @@
     return {
       shot, knife, throwNade, bounce, explosion, whiz, impact, hit, shatter,
       reload, switchTo, step, hurt, dissolve,
+      confirm, elim, lowHp, shieldBreak,
       setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume,
       get volume() { return volume; },
       get sfxVolume() { return sfxVolume; },

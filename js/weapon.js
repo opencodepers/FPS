@@ -491,7 +491,7 @@
       if (audio) audio.knife(origin);
       shake = Math.min(shake + 0.02, 0.12);
       bloom = Math.max(bloom, 4);
-      if (!pick || !pick.hit) { markHit(false, false); return; }
+      if (!pick || !pick.hit) return;
       const n = (pick.getNormal(true) || BABYLON.Axis.Y).normalize();
       const bot = battle ? battle.botOf(pick.pickedMesh) : null;
       const remote = !bot && battle ? battle.remoteOf(pick.pickedMesh) : null;
@@ -509,7 +509,6 @@
             window.__tracks.impact(pick.pickedPoint, n, surfaceKind(pick.pickedMesh), { weapon: "knife", dir });
           }
         }
-        markHit(false, false);
         return;
       }
       const res = bot ? battle.playerHit(bot, SLOT_DEFS[2].damage * MODS.damage) : battle.playerHitRemote(remote, SLOT_DEFS[2].damage * MODS.damage);
@@ -522,10 +521,14 @@
       if (audio) audio.hit("flesh");
       const dealt = (res.absorbed || 0) + (res.leaked || 0);
       if (juice && dealt > 0) {
-        juice.damage(pick.pickedPoint, dealt, { kind: res.leaked > 0 ? "shard" : "shield", color: hex });
+        juice.damage(pick.pickedPoint, dealt, {
+          kind: res.leaked > 0 ? "shard" : "shield",
+          target: bot ? "b" + bot.id : "r" + remote.id,
+        });
       }
+      if (res.broke) markShieldBreak();
       if (res.killed && bot && battle.killDir) battle.killDir(bot, ray.direction);
-      markHit(res.killed, false);
+      markHit(res.killed, false, !(res.leaked > 0));
     }
 
     // ---- grenades ---------------------------------------------------------
@@ -654,12 +657,28 @@
       toastTimer = 1.4;
     }
 
-    function markHit(kill, head) {
+    function markHit(kill, head, shield) {
+      // The feedback module owns the marker; the old node stays as a fallback
+      // for a page where that script failed to load.
+      if (window.__combat) {
+        window.__combat.hit({ kill: !!kill, head: !!head, shield: !!shield });
+        return;
+      }
       if (!hitEl) return;
       hitEl.classList.toggle("head", !!head);
       hitEl.classList.toggle("kill", !!kill);
       hitEl.classList.add("on");
       hitTimer = HITMARK_TIME / 1000;
+    }
+
+    function markShieldBreak() {
+      if (window.__combat) window.__combat.shieldBreak();
+    }
+
+    // A small readout under the reticle after a hit, so trading is readable.
+    function showEnemyHealth(fighter, label) {
+      if (!window.__combat || !fighter || !(fighter.maxHp > 0)) return;
+      window.__combat.enemyHealth(fighter.hp / fighter.maxHp, label);
     }
 
     function placeMark(p, n) {
@@ -741,7 +760,9 @@
           const head = !!bot && (pick.pickedPoint.y - bot.pos.y) > 1.5;
           const low = !!bot && !head && (pick.pickedPoint.y - bot.pos.y) < 0.75;
           const zone = head ? 1.6 : low ? 0.8 : 1;
-          const res = bot ? battle.playerHit(bot, def.damage * zone * MODS.damage) : battle.playerHitRemote(remote, def.damage * zone * MODS.damage);
+          const res = bot
+            ? battle.playerHit(bot, def.damage * zone * MODS.damage, { head, weapon: def.key })
+            : battle.playerHitRemote(remote, def.damage * zone * MODS.damage, { head, weapon: def.key });
           const team = bot ? bot.team : remote.team;
           const hex = window.TEAM_HEX ? window.TEAM_HEX[team] : null;
           if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
@@ -750,13 +771,15 @@
             if (progress) progress.hit(def.key, head);
             if (progress && res.broke) progress.shatter();
             if (audio) audio.hit(res.leaked > 0 ? "flesh" : "shield");
+            showEnemyHealth((bot || remote).fighter, bot ? "BOT " + bot.label : "OPERATOR");
+            if (res.broke) markShieldBreak();
           }
           if (fx) fx.impactBurst(pick.pickedPoint, n, "body", hex);
           const dealt = (res.absorbed || 0) + (res.leaked || 0);
           if (juice && dealt > 0) {
             juice.damage(pick.pickedPoint, dealt, {
               kind: res.leaked > 0 ? "shard" : head ? "crit" : "shield",
-              color: hex,
+              target: bot ? "b" + bot.id : "r" + remote.id,
               prefix: res.broke ? "BREAK " : "",
             });
           }
@@ -766,7 +789,7 @@
             if (step.upgraded && window.__gunGame) window.__gunGame(step.gun);
           }
           if (res.killed && bot && battle.killDir) battle.killDir(bot, ray.direction);
-          markHit(res.killed, head);
+          markHit(res.killed, head, !(res.leaked > 0));
         } else {
           hits++;
           const dummy = dummyOf(pick.pickedMesh);
@@ -797,7 +820,6 @@
               window.__tracks.impact(pick.pickedPoint, n, kind, { weapon: def.key, dir: ray.direction });
             }
           }
-          markHit(false, false);
         }
       }
       if (fireLog) {
@@ -841,11 +863,11 @@
         const hex = window.TEAM_HEX ? window.TEAM_HEX[bot ? bot.team : remote.team] : null;
         if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
         else if (fx) fx.impactBurst(pick.pickedPoint, (pick.getNormal(true) || BABYLON.Axis.Y).normalize(), "body", hex);
-        if (juice && res.leaked > 0) juice.damage(pick.pickedPoint, res.leaked, { kind: "shard", color: hex, life: 1.05 });
+        if (juice && res.leaked > 0) juice.damage(pick.pickedPoint, res.leaked, { kind: "shard", target: bot ? "b" + bot.id : "r" + remote.id, life: 1.05 });
       } else {
         battle.playerShardMiss();
       }
-      markHit(false);
+      markHit(false, false, true);
     }
 
     function update(dt, up, aim) {

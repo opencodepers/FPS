@@ -29,6 +29,7 @@
     let padWatch = 0;
 
     let tab = "career";
+    let setTab = "combat";
     let root = document.getElementById("hub");
     if (!root) {
       root = document.createElement("div");
@@ -223,55 +224,188 @@
       padWatch = requestAnimationFrame(tick);
     }
 
+    // ---- settings helpers -------------------------------------------------
+    const SET_TABS = [
+      ["video", "VIDEO"], ["combat", "COMBAT"], ["crosshair", "CROSSHAIR"],
+      ["hud", "HUD"], ["audio", "AUDIO"], ["controls", "CONTROLS"],
+    ];
+    const STEP = {
+      hitScale: 0.05, hitRotation: 1, hitDuration: 10, hitOpacity: 0.05,
+      dmgScale: 0.05, dmgDuration: 50, lowHealthAt: 0.05,
+      cxOpacity: 0.05, cxDot: 1, cxLength: 1, cxThickness: 1, cxGap: 1,
+      cxOutline: 1, cxSpread: 0.05, cxAdsScale: 0.05, hudScale: 0.05,
+    };
+
+    function fmt(key, v) {
+      if (key === "hitRotation") return Math.round(v) + "\u00b0";
+      if (key === "hitDuration") return Math.round(v) + "ms";
+      if (key === "dmgDuration") return (Number(v) / 1000).toFixed(2) + "s";
+      if (key === "lowHealthAt") return Math.round(v * 100) + "% HP";
+      if (/^(cxDot|cxLength|cxThickness|cxGap|cxOutline)$/.test(key)) return Math.round(v) + "px";
+      if (/^(hitScale|dmgScale|cxAdsScale|hudScale|cxSpread)$/.test(key)) return Number(v).toFixed(2) + "x";
+      if (key === "sensitivity" || key === "adsSensitivity" || key === "padSensitivity") return Number(v).toFixed(2) + "x";
+      if (key === "padDeadzone" || key === "padTrigger") return Number(v).toFixed(2);
+      return Math.round(v * 100) + "%";
+    }
+
     function settingsView() {
       if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
       const s = settings.get();
-      const seg = '<div class="set-seg">' + ["auto", "low", "balanced", "ultra"].map((q) =>
-        '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '">' + q.toUpperCase() + "</button>").join("") + "</div>";
       const toggle = (key, label) =>
         '<div class="set-row"><b>' + label + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
-      const range = (key, min, max, step, label, show) =>
-        '<label class="set-row"><b>' + label + '</b><input type="range" data-range="' + key + '" min="' + min + '" max="' + max + '" step="' + step + '" value="' + s[key] + '"><em>' + show(s[key]) + "</em></label>";
-      return (
-        '<p class="hub-note">SAVED ON THIS DEVICE. GRAPHICS CHANGES APPLY IMMEDIATELY.</p>' +
-        '<div class="set-group"><h3>GRAPHICS</h3>' +
-        '<div class="set-row"><b>QUALITY PRESET</b>' + seg + "</div>" +
-        toggle("motionBlur", "MOTION BLUR") +
-        toggle("shafts", "SUN SHAFTS") +
-        toggle("heat", "HEAT HAZE") +
-        "</div>" +
-        '<div class="set-group"><h3>AUDIO</h3>' +
-        range("volume", 0, 1, 0.05, "MASTER VOLUME", (v) => Math.round(v * 100) + "%") +
-        range("sfx", 0, 1, 0.05, "EFFECTS", (v) => Math.round(v * 100) + "%") +
-        range("music", 0, 1, 0.05, "MUSIC", (v) => Math.round(v * 100) + "%") +
-        toggle("muted", "MUTE ALL") +
-        "</div>" +
-        '<div class="set-group"><h3>CONTROLS</h3>' +
-        range("sensitivity", 0.2, 3, 0.05, "MOUSE SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
-        range("adsSensitivity", 0.3, 2, 0.05, "ADS SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
-        toggle("invertY", "INVERT LOOK") +
-        "</div>" +
-        '<div class="set-group"><h3>KEYBINDS</h3>' + keybindRows() +
-        '<div class="set-actions">' +
-        '<button class="set-toggle' + (keys && keys.canUndo() ? " on" : "") + '" data-undo-keys="1"' + (keys && keys.canUndo() ? "" : " disabled") + '>UNDO (CTRL+Z)</button>' +
-        '<button class="hub-primary" data-reset-keys="1">RESET KEYS TO DEFAULTS</button>' +
-        "</div></div>" +
-        '<div class="set-group"><h3>GAMEPAD</h3>' +
-        (() => {
-          const pads = window.__gamepads;
-          const on = !!(pads && pads.connected && pads.connected());
-          return '<p class="set-status ' + (on ? "on" : "off") + '" id="pad-live">' + (on ? "GAMEPAD CONNECTED" : "NO GAMEPAD DETECTED") + "</p>";
-        })() +
-        padDiagram() +
-        range("padSensitivity", 0.3, 2.5, 0.05, "STICK SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
-        range("padDeadzone", 0.05, 0.4, 0.01, "STICK DEADZONE", (v) => Number(v).toFixed(2)) +
-        range("padTrigger", 0.1, 0.8, 0.05, "TRIGGER THRESHOLD", (v) => Number(v).toFixed(2)) +
-        '<p class="hub-note">A JUMP \u00b7 B SLIDE \u00b7 X ABILITY \u00b7 Y GRENADE \u00b7 LB SHARD \u00b7 RB FINISHER \u00b7 RT FIRE \u00b7 LT AIM \u00b7 STICKS MOVE/LOOK \u00b7 D-PAD SLOTS \u00b7 BACK STATS.</p></div>' +
-        '<div class="set-group"><h3>INTERFACE</h3>' +
-        range("hudOpacity", 0.25, 1, 0.05, "HUD OPACITY", (v) => Math.round(v * 100) + "%") +
-        "</div>" +
-        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>'
-      );
+      const range = (key, label) => {
+        const r = (settings.RANGES && settings.RANGES[key]) || [0, 1];
+        const step = STEP[key] || 0.01;
+        return '<label class="set-row"><b>' + label + '</b><input type="range" data-range="' + key + '" min="' + r[0] + '" max="' + r[1] + '" step="' + step + '" value="' + s[key] + '"><em>' + fmt(key, s[key]) + "</em></label>";
+      };
+      const color = (key, label) =>
+        '<label class="set-row"><b>' + label + '</b><input type="color" class="set-color" data-color="' + key + '" value="' + s[key] + '"><em>' + s[key].toUpperCase() + "</em></label>";
+      const seg = (key, label, opts) =>
+        '<div class="set-row"><b>' + label + '</b><div class="set-seg">' + opts.map(([v, text]) =>
+          '<button data-enum="' + key + '" data-value="' + v + '" class="' + (s[key] === v ? "is-on" : "") + '">' + text + "</button>").join("") + "</div></div>";
+
+      const tabs = '<div class="set-tabs">' + SET_TABS.map(([id, label]) =>
+        '<button data-set-tab="' + id + '" class="' + (setTab === id ? "is-on" : "") + '">' + label + "</button>").join("") + "</div>";
+
+      function videoView() {
+        const quality = '<div class="set-seg">' + ["auto", "low", "balanced", "ultra"].map((q) =>
+          '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '">' + q.toUpperCase() + "</button>").join("") + "</div>";
+        return '<div class="set-group"><h3>GRAPHICS</h3>' +
+          '<div class="set-row"><b>QUALITY PRESET</b>' + quality + "</div>" +
+          toggle("motionBlur", "MOTION BLUR") +
+          toggle("shafts", "SUN SHAFTS") +
+          toggle("heat", "HEAT HAZE") +
+          "</div>";
+      }
+
+      function combatView() {
+        const test = (kind, label) => '<button class="set-test" data-test-hit="' + kind + '">' + label + "</button>";
+        return '<p class="hub-note">ALL FEEDBACK IS PRESENTATION ONLY \u2014 IT NEVER CHANGES DAMAGE.</p>' +
+          '<div class="set-group"><h3>HIT CONFIRMATION</h3>' +
+          toggle("hitmarkers", "HITMARKERS") +
+          toggle("hitHeadMarker", "SEPARATE HEADSHOT MARKER") +
+          toggle("hitElimMarker", "SEPARATE ELIMINATION MARKER") +
+          toggle("hitSound", "HIT CONFIRMATION SOUND") +
+          range("hitScale", "MARKER SIZE") +
+          range("hitRotation", "MARKER ROTATION") +
+          range("hitDuration", "MARKER DURATION") +
+          range("hitOpacity", "MARKER OPACITY") +
+          color("hitColor", "NORMAL HIT COLOUR") +
+          color("hitCritColor", "CRITICAL HIT COLOUR") +
+          color("hitShieldColor", "SHIELD HIT COLOUR") +
+          '<div class="set-stage"><div class="hm-preview" id="hm-preview"></div><span>PREVIEW</span></div>' +
+          '<div class="set-actions">' + test("normal", "TEST HIT") + test("crit", "TEST HEADSHOT") +
+          test("shield", "TEST SHIELD") + test("elim", "TEST ELIMINATION") + "</div></div>" +
+
+          '<div class="set-group"><h3>DAMAGE NUMBERS</h3>' +
+          toggle("dmgNumbers", "SHOW DAMAGE NUMBERS") +
+          seg("dmgAnimation", "ANIMATION", [["float", "FLOAT"], ["pop", "POP"], ["minimal", "MINIMAL"]] ) +
+          seg("dmgGrouping", "GROUPING", [["individual", "INDIVIDUAL"], ["combined", "COMBINED"]] ) +
+          toggle("dmgTotal", "SHOW BURST TOTAL") +
+          range("dmgScale", "NUMBER SIZE") +
+          range("dmgDuration", "NUMBER DURATION") +
+          color("dmgColor", "NORMAL DAMAGE COLOUR") +
+          color("dmgCritColor", "CRITICAL DAMAGE COLOUR") +
+          color("dmgShieldColor", "SHIELD DAMAGE COLOUR") +
+          "</div>" +
+
+          '<div class="set-group"><h3>OTHER TELLS</h3>' +
+          toggle("enemyHealth", "ENEMY HEALTH AFTER A HIT") +
+          toggle("dmgDirection", "INCOMING DAMAGE DIRECTION") +
+          toggle("shieldBreakFx", "SHIELD BREAK NOTIFICATION") +
+          toggle("lowHealthWarn", "LOW HEALTH WARNING") +
+          range("lowHealthAt", "WARNING AT") +
+          toggle("multikill", "MULTI-KILL ANNOUNCEMENTS") +
+          toggle("killfeed", "KILL FEED") +
+          '<label class="set-row"><b>ELIMINATION TEXT</b><input type="text" class="set-text" data-text="eliminationText" maxlength="16" value="' + esc(s.eliminationText) + '"></label>' +
+          "</div>";
+      }
+
+      function crosshairView() {
+        return '<p class="hub-note">THE RETICLE UPDATES LIVE. SPREAD STILL FOLLOWS THE WEAPON.</p>' +
+          '<div class="set-group"><h3>CROSSHAIR</h3>' +
+          toggle("crosshair", "SHOW CROSSHAIR") +
+          seg("cxShape", "SHAPE", [["cross", "CROSS"], ["dot", "DOT"], ["ring", "RING"], ["burst", "BURST"]] ) +
+          color("cxColor", "COLOUR") +
+          range("cxOpacity", "OPACITY") +
+          range("cxDot", "DOT SIZE") +
+          range("cxLength", "BAR LENGTH") +
+          range("cxThickness", "BAR THICKNESS") +
+          range("cxGap", "CENTER GAP") +
+          range("cxOutline", "OUTLINE") +
+          '<div class="set-stage"><div id="cx-preview" class="cx-root"></div><span>PREVIEW</span></div>' +
+          toggle("cxDynamic", "DYNAMIC SPREAD") +
+          range("cxSpread", "SPREAD SCALE") +
+          "</div>" +
+          '<div class="set-group"><h3>AIMING DOWN SIGHTS</h3>' +
+          range("cxAdsScale", "ADS SCALE") +
+          color("cxAdsColor", "ADS COLOUR") +
+          "</div>";
+      }
+
+      function hudView() {
+        return '<div class="set-group"><h3>INTERFACE</h3>' +
+          range("hudOpacity", "HUD OPACITY") +
+          range("hudScale", "HUD SCALE") +
+          "</div>" +
+          '<p class="hub-note">HUD SCALE AND OPACITY APPLY TO THE MATCH HUD; THE MENU ALWAYS STAYS LEGIBLE.</p>';
+      }
+
+      function audioView() {
+        return '<div class="set-group"><h3>AUDIO</h3>' +
+          range("volume", "MASTER VOLUME") +
+          range("sfx", "EFFECTS") +
+          range("music", "MUSIC") +
+          toggle("muted", "MUTE ALL") +
+          "</div>";
+      }
+
+      function controlsView() {
+        return '<div class="set-group"><h3>LOOK</h3>' +
+          range("sensitivity", "MOUSE SENSITIVITY") +
+          range("adsSensitivity", "ADS SENSITIVITY") +
+          toggle("invertY", "INVERT LOOK") +
+          "</div>" +
+          '<div class="set-group"><h3>KEYBINDS</h3>' + keybindRows() +
+          '<div class="set-actions">' +
+          '<button class="set-toggle' + (keys && keys.canUndo() ? " on" : "") + '" data-undo-keys="1"' + (keys && keys.canUndo() ? "" : " disabled") + '>UNDO (CTRL+Z)</button>' +
+          '<button class="hub-primary" data-reset-keys="1">RESET KEYS TO DEFAULTS</button>' +
+          "</div></div>" +
+          '<div class="set-group"><h3>GAMEPAD</h3>' +
+          (() => {
+            const pads = window.__gamepads;
+            const on = !!(pads && pads.connected && pads.connected());
+            return '<p class="set-status ' + (on ? "on" : "off") + '" id="pad-live">' + (on ? "GAMEPAD CONNECTED" : "NO GAMEPAD DETECTED") + "</p>";
+          })() +
+          padDiagram() +
+          range("padSensitivity", "STICK SENSITIVITY") +
+          range("padDeadzone", "STICK DEADZONE") +
+          range("padTrigger", "TRIGGER THRESHOLD") +
+          '<p class="hub-note">A JUMP \u00b7 B SLIDE \u00b7 X ABILITY \u00b7 Y GRENADE \u00b7 LB SHARD \u00b7 RB FINISHER \u00b7 RT FIRE \u00b7 LT AIM \u00b7 STICKS MOVE/LOOK \u00b7 D-PAD SLOTS \u00b7 BACK STATS.</p></div>';
+      }
+
+      const page = setTab === "video" ? videoView()
+        : setTab === "crosshair" ? crosshairView()
+        : setTab === "hud" ? hudView()
+        : setTab === "audio" ? audioView()
+        : setTab === "controls" ? controlsView()
+        : combatView();
+
+      return '<p class="hub-note">SAVED ON THIS DEVICE. EVERYTHING APPLIES IMMEDIATELY.</p>' +
+        tabs + page +
+        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>';
+    }
+
+    // The crosshair preview mirrors the live reticle; paint it after every
+    // render and after every slider tick.
+    function paintPreview() {
+      if (tab !== "settings") return;
+      const cx = body.querySelector("#cx-preview");
+      if (cx && window.__crosshair && window.__crosshair.preview) window.__crosshair.preview(cx);
+      const hm = body.querySelector("#hm-preview");
+      if (hm && !hm.children.length && window.__combat) {
+        window.__combat.hit({ root: hm, head: true, shield: false, quiet: true });
+      }
     }
 
     function render() {
@@ -283,7 +417,10 @@
         : tab === "armoury" ? armouryView()
         : tab === "settings" ? settingsView()
         : modesView();
-      if (tab === "settings") watchPad();
+      if (tab === "settings") {
+        if (setTab === "controls") watchPad();
+        paintPreview();
+      }
     }
 
     function open(next) {
@@ -292,6 +429,7 @@
       root.hidden = false;
       document.body.classList.add("hub-open");
       if (document.pointerLockElement) document.exitPointerLock();
+      setTimeout(paintPreview, 0);
     }
     function close() {
       root.hidden = true;
@@ -309,6 +447,19 @@
       if (t === root) return close();
       const tabBtn = t.closest("[data-tab]");
       if (tabBtn) { tab = tabBtn.dataset.tab; return render(); }
+      const setTabBtn = t.closest("[data-set-tab]");
+      if (setTabBtn) { setTab = setTabBtn.dataset.setTab; return render(); }
+      const enumBtn = t.closest("[data-enum]");
+      if (enumBtn && settings) { settings.set(enumBtn.dataset.enum, enumBtn.dataset.value); return render(); }
+      const testHit = t.closest("[data-test-hit]");
+      if (testHit && window.__combat) {
+        const kind = testHit.dataset.testHit;
+        const host = body.querySelector("#hm-preview");
+        window.__combat.hit({
+          root: host, head: kind === "crit", shield: kind === "shield", kill: kind === "elim",
+        });
+        return;
+      }
       const claim = t.closest("[data-claim]");
       if (claim && pass) {
         const r = pass.claim(claim.dataset.claim);
@@ -385,16 +536,25 @@
 
     // Sliders update live without re-rendering (so the thumb does not jump).
     root.addEventListener("input", (e) => {
+      if (!settings) return;
       const r = e.target.closest && e.target.closest("[data-range]");
-      if (!r || !settings) return;
-      settings.set(r.dataset.range, Number(r.value));
-      const out = r.parentElement && r.parentElement.querySelector("em");
-      if (out) {
-        const v = Number(r.value);
-        out.textContent = r.dataset.range === "sensitivity"
-          ? v.toFixed(2) + "x"
-          : Math.round(v * 100) + "%";
+      if (r) {
+        settings.set(r.dataset.range, Number(r.value));
+        const out = r.parentElement && r.parentElement.querySelector("em");
+        if (out) out.textContent = fmt(r.dataset.range, Number(r.value));
+        const cx = body.querySelector("#cx-preview");
+        if (cx && window.__crosshair) window.__crosshair.preview(cx);
       }
+      const c = e.target.closest && e.target.closest("[data-color]");
+      if (c) {
+        settings.set(c.dataset.color, c.value);
+        const out = c.parentElement && c.parentElement.querySelector("em");
+        if (out) out.textContent = String(c.value).toUpperCase();
+        const cx = body.querySelector("#cx-preview");
+        if (cx && window.__crosshair) window.__crosshair.preview(cx);
+      }
+      const txt = e.target.closest && e.target.closest("[data-text]");
+      if (txt) settings.set(txt.dataset.text, txt.value);
     });
 
     addEventListener("keydown", (e) => {

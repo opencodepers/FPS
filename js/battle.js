@@ -320,10 +320,20 @@
 
     // Kill feed: last four eliminations, newest at the top, gone after 3.6 s.
     const feedEl = document.getElementById("killfeed");
-    function feed(killer, victim, team) {
+    function feed(killer, victim, team, opts) {
       if (!feedEl) return;
+      const s = window.__settings && window.__settings.get ? window.__settings.get() : null;
+      if (s && s.killfeed === false) return;
+      const o = opts || {};
       const row = document.createElement("div");
       row.className = "kf" + (team === TEAM_A ? " a" : " b");
+      // Weapon tag and headshot marker, so a row says how the kill happened.
+      if (o.weapon) {
+        const w = document.createElement("em");
+        w.className = "kf-w";
+        w.textContent = String(o.weapon).toUpperCase();
+        row.appendChild(w);
+      }
       const a = document.createElement("b");
       a.textContent = killer;
       const sep = document.createElement("i");
@@ -333,6 +343,12 @@
       row.appendChild(a);
       row.appendChild(sep);
       row.appendChild(b);
+      if (o.head) {
+        const h = document.createElement("em");
+        h.className = "kf-head";
+        h.textContent = "HEAD";
+        row.appendChild(h);
+      }
       feedEl.appendChild(row);
       while (feedEl.children.length > 4) feedEl.removeChild(feedEl.firstChild);
       setTimeout(() => {
@@ -465,11 +481,12 @@
     }
 
     // ---- damage routing ---------------------------------------------------
-    function creditKill(bot, killerTeam, killer, impulse) {
+    function creditKill(bot, killerTeam, killer, impulse, opts) {
       score[killerTeam] += 1;
-      feed(killer || "TEAM " + (killerTeam === TEAM_A ? "A" : "B"), "BOT " + bot.label, killerTeam);
+      feed(killer || "TEAM " + (killerTeam === TEAM_A ? "A" : "B"), "BOT " + bot.label, killerTeam, opts);
       // A player elimination gets a beat of slow motion under it.
       if (killer === "YOU") {
+        if (window.__combat) window.__combat.elimination("BOT " + bot.label);
         playerKills += 1;
         killStreak += 1;
         bestStreak = Math.max(bestStreak, killStreak);
@@ -534,7 +551,10 @@
         const len = Math.hypot(dx, dz) || 1;
         player.stagger(dx / len, dz / len, Math.min(1, amount / 45));
       }
-      if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+      if (out.broke) {
+        showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+        if (window.__combat) window.__combat.shieldBreak();
+      }
       if (out.killed) {
         // Downed, not gone: ten seconds to be revived, then redeploy.
         playerDown = 10;
@@ -571,7 +591,7 @@
     }
 
     /** Rifle hit from the player. Returns the shield result for the weapon. */
-    function playerHit(bot, amount) {
+    function playerHit(bot, amount, opts) {
       if (!started || !bot || !bot.alive) return { miss: true };
       if (bot.team === TEAM_A) return { friendly: true };
       const out = S.damage(bot.fighter, amount, { direct: true });
@@ -580,7 +600,7 @@
         playerFighter.shards += out.earned;
         showToast("SHARD +" + out.earned + " — Q TO SPEND");
       }
-      if (out.killed) creditKill(bot, TEAM_A, "YOU");
+      if (out.killed) creditKill(bot, TEAM_A, "YOU", null, opts);
       // Hit reaction: the body rocks back and the shield bubble flares, and the
       // bot loses a beat of return fire, so shots landing is legible.
       bot.flinch = out.leaked > 0 ? 0.3 : 0.22;
@@ -608,7 +628,7 @@
       const dmg = S.spendShard(playerFighter);
       if (!dmg) return { noShards: true };
       const out = S.damage(bot.fighter, dmg, { bypass: true });
-      if (out.killed) creditKill(bot, TEAM_A, "YOU");
+      if (out.killed) creditKill(bot, TEAM_A, "YOU", null, { weapon: "shard" });
       // A shard hit staggers harder than a rifle round.
       bot.flinch = 0.42;
       bot.hitGlow = 0.24;
@@ -629,7 +649,7 @@
     // A remote operator is a mirror of its owner's fighter: the snapshot keeps
     // the shield/hp current, and the same rules (js/shields.js) score our hit
     // locally. The victim applies the relayed damage to its own fighter.
-    function playerHitRemote(remote, amount) {
+    function playerHitRemote(remote, amount, opts) {
       if (!started || !remote || !remote.fighter) return { miss: true };
       if (remote.team === TEAM_A) return { friendly: true };
       const out = S.damage(remote.fighter, amount, { direct: true });
@@ -640,7 +660,8 @@
       }
       if (out.killed) {
         score[TEAM_A] += 1;
-        feed("YOU", "OPERATOR", TEAM_A);
+        feed("YOU", "OPERATOR", TEAM_A, opts);
+        if (window.__combat) window.__combat.elimination("OPERATOR");
         if (window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
         if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
         showToast("ENEMY OPERATOR SHATTERED");
@@ -662,7 +683,8 @@
       const out = S.damage(remote.fighter, dmg, { bypass: true });
       if (out.killed) {
         score[TEAM_A] += 1;
-        feed("YOU", "OPERATOR", TEAM_A);
+        feed("YOU", "OPERATOR", TEAM_A, { weapon: "shard" });
+        if (window.__combat) window.__combat.elimination("OPERATOR");
         if (window.__spSlowmo) window.__spSlowmo(0.34, 0.32);
         if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
       }
@@ -676,7 +698,10 @@
     function hurtFromNet(amount, bypass) {
       if (playerDown > 0) return null;
       const out = S.damage(playerFighter, amount, bypass ? { bypass: true } : { direct: true });
-      if (out.broke) showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+      if (out.broke) {
+        showToast("SHIELD SHATTERED — YOU ARE LEAKING SHARDS");
+        if (window.__combat) window.__combat.shieldBreak();
+      }
       if (out.killed) {
         playerDown = 1.6;
         if (player.collapse) player.collapse();
@@ -1091,6 +1116,7 @@
       }
       if (el.root) el.root.style.setProperty("--core", f.core.color);
       if (el.state) el.state.textContent = f.broken ? "SHIELD DOWN" : "SHIELD UP";
+      if (window.__combat) window.__combat.health(f.hp, f.maxHp);
     }
 
     // ---- frame ------------------------------------------------------------

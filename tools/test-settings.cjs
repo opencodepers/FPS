@@ -141,4 +141,61 @@ const r = s.get();
 check(r.volume === 0.5 && r.quality === "auto" && r.motionBlur === true, "reset restores defaults");
 check(r.invertY === false && r.hudOpacity === 1, "reset restores the interface defaults");
 
+// ---- combat feedback and crosshair ---------------------------------------
+const c = s.get();
+check(c.hitmarkers === true && c.hitHeadMarker === true && c.hitElimMarker === true, "hitmarkers are on by default");
+check(c.hitDuration === 140 && c.hitScale === 1 && c.hitRotation === 0, "hitmarker defaults are neutral");
+check(c.dmgNumbers === true && c.dmgGrouping === "combined" && c.dmgTotal === true, "damage numbers are on and grouped");
+check(c.dmgAnimation === "pop", "damage numbers pop by default");
+check(c.crosshair === true && c.cxShape === "cross", "the cross is the default reticle");
+check(c.cxDot === 3 && c.cxLength === 8 && c.cxGap === 9, "crosshair geometry defaults");
+check(c.hudScale === 1 && c.lowHealthAt === 0.3, "HUD scale and low-health threshold default");
+check(c.eliminationText === "ELIMINATED", "elimination text defaults");
+
+s.set("hitScale", 9);
+check(s.get().hitScale === 2, "hitmarker size clamps at 2x");
+s.set("hitRotation", -90);
+check(s.get().hitRotation === -45, "hitmarker rotation clamps at -45 degrees");
+s.set("hitDuration", 5);
+check(s.get().hitDuration === 60, "hitmarker duration has a floor");
+s.set("cxGap", 0);
+check(s.get().cxGap === 2, "crosshair gap clamps");
+s.set("dmgDuration", 9999);
+check(s.get().dmgDuration === 1600, "damage number duration clamps");
+s.set("hudScale", 5);
+check(s.get().hudScale === 1.35, "HUD scale clamps");
+s.set("lowHealthAt", 0.01);
+check(s.get().lowHealthAt === 0.1, "low-health threshold clamps");
+
+s.set("hitColor", "#ABC123");
+check(s.get().hitColor === "#abc123", "colours are stored lower case");
+s.set("hitColor", "red");
+check(s.get().hitColor === "#abc123", "an invalid colour is ignored");
+s.set("dmgAnimation", "wobble");
+check(s.get().dmgAnimation === "pop", "an unknown animation is ignored");
+s.set("dmgAnimation", "float");
+check(s.get().dmgAnimation === "float", "a known animation is accepted");
+s.set("cxShape", "ring");
+check(s.get().cxShape === "ring", "the reticle shape is stored");
+s.set("eliminationText", "<b>boom</b>");
+check(s.get().eliminationText === "BOOM", "elimination text is sanitised and upper cased");
+s.set("hitSound", false);
+check(s.get().hitSound === false, "hit-confirm sound can be turned off");
+
+// ---- cosmetic values reach the document ----------------------------------
+calls.length = 0;
+s.set("cxGap", 12);
+check(calls.some((x) => x[0] === "css" && x[1] === "--cx-gap" && x[2] === "12px"), "crosshair gap reaches CSS");
+check(calls.some((x) => x[0] === "css" && x[1] === "--hm-color"), "hitmarker colour reaches CSS");
+check(calls.some((x) => x[0] === "css" && x[1] === "--hud-scale"), "HUD scale reaches CSS");
+calls.length = 0;
+s.set("hitRotation", 22);
+check(calls.some((x) => x[0] === "css" && x[1] === "--hm-rot" && x[2] === "22deg"), "rotation ships with a unit");
+
+// ---- persistence ----------------------------------------------------------
+const s4 = window.createSettings({ storage: store });
+check(s4.get().cxShape === "ring" && s4.get().hitColor === "#abc123", "combat settings reload from storage");
+s.reset();
+check(s.get().cxShape === "cross" && s.get().dmgAnimation === "pop", "reset restores combat defaults");
+
 console.log(passed + " checks passed");

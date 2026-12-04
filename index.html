@@ -46,26 +46,114 @@
   #ammo.low { color:var(--bad); }
   #ammo.swap { animation:ammoSwap .22s ease-out; }
   @keyframes ammoSwap { from { transform:translateY(-4px); opacity:.2; } to { transform:none; opacity:1; } }
-  /* Crosshair: a diamond with four ticks that separate as the rifle blooms. */
-  #crosshair { position:fixed; left:50%; top:50%; width:0; height:0; --bloom:0px;
-    pointer-events:none; transition:opacity .12s ease; }
-  #crosshair.hidden { opacity:0; }
-  #crosshair .cx-dot { position:absolute; left:-3px; top:-3px; width:6px; height:6px;
-    background:var(--petal); clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%); }
-  #crosshair .cx-t { position:absolute; left:-1px; top:-1px; width:2px; height:7px;
-    background:var(--daisy); }
-  #crosshair .cx-t[data-d="0"] { transform:translate(0,calc(-8px - var(--bloom))); }
-  #crosshair .cx-t[data-d="1"] { transform:translate(calc(8px + var(--bloom)),0) rotate(90deg); }
-  #crosshair .cx-t[data-d="2"] { transform:translate(0,calc(8px + var(--bloom))); }
-  #crosshair .cx-t[data-d="3"] { transform:translate(calc(-8px - var(--bloom)),0) rotate(90deg); }
-  #crosshair.live .cx-dot { animation:cxSnap .18s ease-out; }
-  @keyframes cxSnap { from { transform:scale(1.9); } to { transform:scale(1); } }
-  #hitmark { position:fixed; left:50%; top:50%; width:22px; height:22px; margin:-11px 0 0 -11px;
-    border:2px solid var(--daisy); border-radius:0; pointer-events:none; opacity:0;
-    transform:scale(.55); transition:opacity .07s ease-out, transform .12s ease-out; }
-  #hitmark.on { opacity:1; transform:scale(1); }
-  #hitmark.head { border-color:var(--sun); }
-  #hitmark.kill { width:30px; height:30px; margin:-15px 0 0 -15px; border-color:var(--bad); }
+  /* Crosshair: built from the saved shape by js/crosshair.js. --bloom is the
+     per-shot spread weapon.js writes each frame, so the bars separate without
+     the module touching the DOM at runtime. */
+  .cx-root { position:fixed; left:50%; top:50%; width:0; height:0; --bloom:0px;
+    pointer-events:none; color:var(--cx-color,#fff1dc); opacity:var(--cx-opacity,1);
+    transition:opacity .12s ease; z-index:6; }
+  .cx-root.hidden { opacity:0; }
+  .cx-root.cx-off { display:none; }
+  .cx-root .cx-t { position:absolute; left:0; top:0; width:var(--cx-thick,2px); height:var(--cx-len,8px);
+    background:currentColor; box-shadow:0 0 0 var(--cx-outline,0px) rgba(10,6,20,.8); }
+  .cx-root .cx-t[data-d="0"] { transform:translate(-50%,calc(-1 * (var(--cx-gap,9px) + var(--bloom) * var(--cx-spread,1) + var(--cx-len,8px)))); }
+  .cx-root .cx-t[data-d="1"] { transform:translate(calc(var(--cx-gap,9px) + var(--bloom) * var(--cx-spread,1)),-50%); }
+  .cx-root .cx-t[data-d="2"] { transform:translate(-50%,calc(var(--cx-gap,9px) + var(--bloom) * var(--cx-spread,1))); }
+  .cx-root .cx-t[data-d="3"] { transform:translate(calc(-1 * (var(--cx-gap,9px) + var(--cx-thick,2px) + var(--bloom) * var(--cx-spread,1))),-50%); }
+  .cx-root .cx-ring { display:none; position:absolute; left:0; top:0;
+    width:calc(2 * (var(--cx-gap,9px) + var(--cx-len,8px)));
+    height:calc(2 * (var(--cx-gap,9px) + var(--cx-len,8px)));
+    transform:translate(-50%,-50%); border:var(--cx-thick,2px) solid currentColor; border-radius:50%;
+    box-shadow:0 0 0 var(--cx-outline,0px) rgba(10,6,20,.8); }
+  .cx-root.cx-ring .cx-ring { display:block; }
+  .cx-root.cx-ring .cx-t, .cx-root.cx-dotonly .cx-t { display:none; }
+  .cx-root .cx-dot { position:absolute; left:0; top:0; width:var(--cx-dot,3px); height:var(--cx-dot,3px);
+    transform:translate(-50%,-50%); background:currentColor; border-radius:50%;
+    box-shadow:0 0 0 var(--cx-outline,0px) rgba(10,6,20,.8); }
+  .cx-root[data-dot="0"] .cx-dot { display:none; }
+  .cx-root.cx-burst { transform:rotate(45deg); }
+  .cx-root.cx-static { --bloom:0px !important; }
+  .cx-root.ads { transform:scale(var(--cx-ads-scale,.8)); color:var(--cx-ads-color,currentColor); }
+  .cx-root.cx-burst.ads { transform:rotate(45deg) scale(var(--cx-ads-scale,.8)); }
+  .cx-root.live .cx-dot { animation:cxSnap .18s ease-out; }
+  @keyframes cxSnap { from { transform:translate(-50%,-50%) scale(1.9); } to { transform:translate(-50%,-50%) scale(1); } }
+
+  /* Hit confirmations: one node per hit, coloured by variant. */
+  #hitmarks { position:fixed; inset:0; pointer-events:none; z-index:9; }
+  .hm { position:fixed; left:50%; top:50%; width:34px; height:34px;
+    transform:translate(-50%,-50%) rotate(var(--hm-rot,0deg)) scale(var(--hm-scale,1));
+    color:var(--hm-color,#ffd27a); opacity:0; }
+  .hm.on { animation:hmPop var(--hm-duration,140ms) ease-out forwards; }
+  .hm i { position:absolute; display:none; }
+  .hm .hm-x { inset:0; display:block; }
+  .hm .hm-x::before, .hm .hm-x::after { content:""; position:absolute; left:50%; top:20%;
+    width:12%; height:60%; margin-left:-6%; background:currentColor; box-shadow:0 0 6px currentColor; }
+  .hm .hm-x::before { transform:rotate(45deg); }
+  .hm .hm-x::after { transform:rotate(-45deg); }
+  .hm .hm-ring { inset:22%; border:2px solid currentColor; border-radius:50%;
+    box-shadow:0 0 8px currentColor, inset 0 0 8px currentColor; }
+  .hm .hm-dot { left:50%; top:50%; width:5px; height:5px; margin:-2.5px 0 0 -2.5px;
+    border-radius:50%; background:currentColor; }
+  .hm.v-crit { color:var(--hm-crit,#ff5468); }
+  .hm.v-crit .hm-x { transform:scale(1.25); }
+  .hm.v-crit .hm-dot { display:block; }
+  .hm.v-shield { color:var(--hm-shield,#b58aff); }
+  .hm.v-shield .hm-x { display:none; }
+  .hm.v-shield .hm-ring { display:block; }
+  .hm.v-elim { color:var(--hm-crit,#ff5468); }
+  .hm.v-elim .hm-x { transform:scale(1.45); }
+  .hm.v-elim .hm-ring { display:block; inset:12%; }
+  @keyframes hmPop {
+    0% { opacity:0; transform:translate(-50%,-50%) rotate(var(--hm-rot,0deg)) scale(calc(var(--hm-scale,1) * .55)); }
+    18% { opacity:var(--hm-opacity,1); }
+    100% { opacity:0; transform:translate(-50%,-50%) rotate(var(--hm-rot,0deg)) scale(var(--hm-scale,1)); }
+  }
+
+  /* Elimination, multi-kill, shield-break and low-health tells. */
+  #elim-banner { position:fixed; left:50%; top:26%; transform:translate(-50%,-6px); z-index:10;
+    display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none; opacity:0; }
+  #elim-banner b { font:italic 900 30px/1 var(--display); letter-spacing:.18em; color:var(--bad);
+    text-shadow:0 3px 0 rgba(26,16,48,.7); }
+  #elim-banner small { font:800 9px/1 var(--body); letter-spacing:.34em; color:var(--petal); opacity:.85; }
+  #elim-banner.on { animation:elimIn 1.45s ease-out both; }
+  @keyframes elimIn {
+    0% { opacity:0; transform:translate(-50%,10px) scale(.9); }
+    12% { opacity:1; transform:translate(-50%,0) scale(1); }
+    75% { opacity:1; }
+    100% { opacity:0; transform:translate(-50%,-10px); }
+  }
+  #multikill { position:fixed; left:50%; top:calc(26% + 46px); transform:translateX(-50%); z-index:10;
+    font:italic 900 16px/1 var(--display); letter-spacing:.24em; color:var(--sun); opacity:0; pointer-events:none; }
+  #multikill.on { animation:multiIn 1.9s ease-out both; }
+  @keyframes multiIn {
+    0% { opacity:0; transform:translateX(-50%) scale(.8); }
+    14% { opacity:1; transform:translateX(-50%) scale(1.08); }
+    24% { transform:translateX(-50%) scale(1); }
+    80% { opacity:1; }
+    100% { opacity:0; }
+  }
+  #low-hp { position:fixed; inset:0; pointer-events:none; opacity:0; z-index:4;
+    background:radial-gradient(circle at 50% 50%, transparent 46%, rgba(255,84,104,.5) 100%);
+    transition:opacity .35s ease; }
+  #low-hp.on { opacity:1; animation:lowPulse 1.25s ease-in-out infinite; }
+  @keyframes lowPulse { 0%,100% { opacity:.4; } 50% { opacity:.9; } }
+  #shield-break { position:fixed; left:50%; top:50%; width:230px; height:230px; margin:-115px 0 0 -115px;
+    border:2px solid var(--violet); border-radius:50%; opacity:0; pointer-events:none; z-index:7;
+    box-shadow:0 0 26px rgba(141,107,255,.7), inset 0 0 26px rgba(141,107,255,.5); }
+  #shield-break.on { animation:breakRing .7s ease-out both; }
+  @keyframes breakRing { 0% { opacity:.95; transform:scale(.5); } 100% { opacity:0; transform:scale(1.25); } }
+  #enemy-health { position:fixed; left:50%; top:calc(50% + 30px); transform:translateX(-50%); z-index:9;
+    display:flex; flex-direction:column; gap:3px; align-items:center; opacity:0; pointer-events:none;
+    transition:opacity .18s ease; }
+  #enemy-health b { font:800 8px/1 var(--body); letter-spacing:.22em; color:var(--petal);
+    text-shadow:0 1px 0 #1a1030; }
+  #enemy-health i { display:block; width:96px; height:4px; background:rgba(26,16,48,.8);
+    border:1px solid var(--line); }
+  #enemy-health i u { display:block; height:100%; width:100%; background:var(--bad); transition:width .2s ease; }
+  #enemy-health.low i u { background:var(--sun); }
+  #enemy-health.on { opacity:1; }
+  #hud, #battle-hud, #killfeed, #slots, #enemy-health, #elim-banner, #multikill { zoom:var(--hud-scale,1); }
+  body:not(.sp-playing) #low-hp, body:not(.sp-playing) #enemy-health { display:none; }
   /* Kill feed: last four eliminations, newest on top. */
   #killfeed { position:fixed; right:16px; top:56px; z-index:7; display:grid; gap:4px;
     justify-items:end; pointer-events:none; }
@@ -76,6 +164,9 @@
   #killfeed .kf b { color:var(--petal); font-weight:800; }
   #killfeed .kf i { font-style:normal; color:var(--violet); }
   #killfeed .kf.b i { color:var(--bad); }
+  #killfeed .kf-w { font-style:normal; font-size:8px; letter-spacing:.14em; color:var(--mute);
+    border:1px solid var(--line); padding:1px 4px; }
+  #killfeed .kf-head { font-style:normal; font-size:8px; letter-spacing:.14em; color:var(--sun); }
   #killfeed .kf.out { animation:kfOut .3s ease-in forwards; }
   @keyframes kfIn { from { transform:translateX(14px); opacity:0; } to { transform:none; opacity:1; } }
   @keyframes kfOut { to { transform:translateX(14px); opacity:0; } }
@@ -149,7 +240,7 @@
 </style>
   <link rel="stylesheet" href="css/menu.css?v=7">
   <link rel="stylesheet" href="css/lobby.css?v=2">
-  <link rel="stylesheet" href="css/hub.css?v=7">
+  <link rel="stylesheet" href="css/hub.css?v=8">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -393,15 +484,17 @@
     <span class="bh-score"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
   </div>
 </div>
-<div id="crosshair" class="hidden">
-  <span class="cx-dot"></span>
-  <i class="cx-t" data-d="0"></i><i class="cx-t" data-d="1"></i><i class="cx-t" data-d="2"></i><i class="cx-t" data-d="3"></i>
-</div>
+<div id="crosshair" class="cx-root hidden"></div>
 <div id="reload"><i id="reload-fill"></i></div>
 <div id="fx-layer"></div>
 <div id="dmg-dir"><i></i></div>
 <div id="dmg-vig"></div>
-<div id="hitmark"></div>
+<div id="low-hp"></div>
+<div id="hitmarks"></div>
+<div id="enemy-health"><b></b><i><u></u></i></div>
+<div id="elim-banner"><b></b><small></small></div>
+<div id="multikill"></div>
+<div id="shield-break"></div>
 <div id="toast"></div>
 <div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; 1-4 SWITCH &middot; G GRENADE TYPE &middot; X ABILITY &middot; B FINISHER &middot; TAB STATS &middot; E DRAG BODY &middot; M MUTES</div>
 <div id="draghint">HOLD E &mdash; DRAG BODY</div>
@@ -425,19 +518,21 @@
 <script src="js/animations.js?v=28"></script>
 <script src="js/footik.js?v=8"></script>
 <script src="js/fx.js?v=6"></script>
-<script src="js/juice.js?v=1"></script>
-<script src="js/audio.js?v=2"></script>
+<script src="js/juice.js?v=2"></script>
+<script src="js/audio.js?v=3"></script>
 <script src="js/pickups.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=2"></script>
-<script src="js/battle.js?v=24"></script>
+<script src="js/battle.js?v=25"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=10"></script>
-<script src="js/weapon.js?v=23"></script>
+<script src="js/weapon.js?v=24"></script>
 <script src="js/grab.js?v=4"></script>
+<script src="js/combat.js?v=1"></script>
+<script src="js/crosshair.js?v=1"></script>
 <script src="js/quality.js?v=5"></script>
 <script src="js/tracks.js?v=3"></script>
 <script src="js/progress.js?v=1"></script>
@@ -447,11 +542,11 @@
 <script src="js/gadgets.js?v=1"></script>
 <script src="js/ai-roles.js?v=1"></script>
 <script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=7"></script>
-<script src="js/settings.js?v=2"></script>
+<script src="js/hub.js?v=8"></script>
+<script src="js/settings.js?v=3"></script>
 <script src="js/gamepad.js?v=3"></script>
 <script src="js/keybinds.js?v=3"></script>
-<script src="js/main.js?v=106"></script>
+<script src="js/main.js?v=107"></script>
 <script src="js/menu.js?v=10"></script>
 </body>
 </html>

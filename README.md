@@ -438,6 +438,27 @@ The hub reads the lobby brand tokens from `css/menu.css` (palette, Barlow
 Condensed display type, cut corners), so menu, hub, settings and match overlays
 share one identity; the panel is plain HTML/CSS with no framework.
 
+SETTINGS is split into VIDEO / COMBAT / CROSSHAIR / HUD / AUDIO / CONTROLS.
+COMBAT owns the hit confirmations (normal, headshot, shield and elimination
+markers, each with size, rotation, duration, opacity and colour), the damage
+numbers (size, lifetime, float/pop/minimal animation, per-kind colours,
+individual or combined grouping and a burst total), the enemy health readout,
+the incoming-damage arc, the shield-break flash, the low-health warning, the
+multi-kill announcements, the kill feed and the elimination banner text. Every
+setting changes presentation only: damage maths and hit registration never read
+it. `js/combat.js` draws the markers and notifications, `js/juice.js` owns the
+damage numbers and the directional arc.
+
+CROSSHAIR is a live editor: shape (cross / dot / ring / burst), dot size, bar
+length and thickness, centre gap, outline, colour, opacity, dynamic spread and a
+separate ADS scale and tint, previewed in the panel. `js/crosshair.js` builds
+the reticle from those values; the weapon still writes `--bloom` each frame, so
+spread keeps following the gun. Both modules read `window.__settings` at call
+time, and every cosmetic value is also pushed to the document as a CSS variable.
+
+`node tools/test-combat.cjs` covers marker precedence, the crosshair painting
+and the settings the two modules depend on (26 checks).
+
 `js/keybinds.js` owns the input map (`shatter.keys.v1`). Defaults are WASD,
 Shift, Space, Ctrl, F, Q, G, X, B, E, Tab, U, V, T, M and P, plus **1-4** for the
 weapon slots and **left / right mouse** for fire and aim. SETTINGS lists every

@@ -131,6 +131,13 @@
   const settings = window.createSettings ? window.createSettings() : null;
   window.__settings = settings;
   if (settings) settings.apply();
+
+  // Combat feedback and the reticle read the same settings store; both paint
+  // themselves from the saved values before the first frame.
+  const crosshair = window.createCrosshair ? window.createCrosshair({ settings }) : null;
+  window.__crosshair = crosshair;
+  const combat = window.createCombat ? window.createCombat({ settings }) : null;
+  window.__combat = combat;
   const hub = window.createHub
     ? window.createHub({
         progress, pass: seasonPass, loadout, settings, keys: keybinds,
@@ -841,6 +848,8 @@
       }
       if (tracks) tracks.update(dt);
       if (feel) feel.update(dt);
+      if (combat) combat.update(rawDt);
+      if (crosshair) crosshair.setAiming(playing && !player.state.down && (aimHeld || forceAim));
       const back = cmd.forward < 0 && cmd.right === 0;
       animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
       if (weapon) weapon.update(dt, rifleUp, playing && (aimHeld || forceAim));
