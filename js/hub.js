@@ -26,6 +26,7 @@
     const settings = o.settings || null;
     const keys = o.keys || null;
     let binding = null;
+    let padWatch = 0;
 
     let tab = "career";
     let root = document.getElementById("hub");
@@ -166,6 +167,62 @@
       }).join("");
     }
 
+    // The controller diagram is drawn once on the standard Xbox layout; each
+    // pad-key carries the action name from gamepad.js's held map.
+    function padDiagram() {
+      const key = (action, inner) => '<g class="pad-key" data-pad="' + action + '">' + inner + "</g>";
+      const face = (action, letter, x, y) =>
+        key(action, '<circle cx="' + x + '" cy="' + y + '" r="9"/><text x="' + x + '" y="' + y + '">' + letter + "</text>");
+      return '<svg class="pad-map" viewBox="0 0 320 190" role="img" aria-label="Controller diagram: buttons light up as you press them">' +
+        '<title>Controller</title>' +
+        '<path class="pad-body" d="M52 44H268Q292 44 296 70L306 140Q310 168 290 176Q268 184 254 158L236 124H84L66 158Q52 184 30 176Q10 168 14 140L24 70Q28 44 52 44Z"/>' +
+        key("ads", '<rect x="54" y="6" width="58" height="15" rx="4"/><text x="83" y="13.5">LT</text>') +
+        key("fire", '<rect x="206" y="6" width="58" height="15" rx="4"/><text x="235" y="13.5">RT</text>') +
+        key("shard", '<rect x="54" y="28" width="58" height="14" rx="4"/><text x="83" y="35">LB</text>') +
+        key("finisher", '<rect x="206" y="28" width="58" height="14" rx="4"/><text x="235" y="35">RB</text>') +
+        key("sprint", '<circle class="pad-stick" cx="100" cy="62" r="14"/><circle class="pad-stick-dot" cx="100" cy="62" r="7"/><text x="100" y="62">L3</text>') +
+        key("interact", '<circle class="pad-stick" cx="224" cy="112" r="12"/><circle class="pad-stick-dot" cx="224" cy="112" r="6"/><text x="224" y="112">R3</text>') +
+        key("slot1", '<rect x="92" y="78" width="16" height="18" rx="3"/>') +
+        key("slot3", '<rect x="92" y="104" width="16" height="18" rx="3"/>') +
+        key("slot4", '<rect x="78" y="92" width="18" height="16" rx="3"/>') +
+        key("slot2", '<rect x="104" y="92" width="18" height="16" rx="3"/>') +
+        face("grenade", "Y", 222, 54) +
+        face("ability", "X", 205, 72) +
+        face("slide", "B", 239, 72) +
+        face("jump", "A", 222, 90) +
+        key("stats", '<circle cx="154" cy="58" r="7"/><text x="154" y="58">V</text><text class="pad-cap" x="154" y="71">VIEW</text>') +
+        key("start", '<circle cx="170" cy="58" r="7"/><text x="170" y="58">M</text><text class="pad-cap" x="170" y="71">MENU</text>') +
+        '<circle class="pad-guide" cx="162" cy="92" r="10"/><path class="pad-logo" d="M162 86l6 6-6 6-6-6z"/>' +
+        "</svg>";
+    }
+
+    function stopPadWatch() {
+      if (padWatch) { cancelAnimationFrame(padWatch); padWatch = 0; }
+    }
+
+    // Poll a read-only snapshot each frame while SETTINGS is up. It never
+    // advances edge state, so the match still sees each press exactly once.
+    function watchPad() {
+      stopPadWatch();
+      const pads = window.__gamepads;
+      const svg = body.querySelector(".pad-map");
+      if (!svg || !pads || typeof pads.snapshot !== "function") return;
+      const live = body.querySelector("#pad-live");
+      const nodes = svg.querySelectorAll("[data-pad]");
+      const tick = () => {
+        if (!isOpen() || tab !== "settings" || !body.contains(svg)) { padWatch = 0; return; }
+        const st = pads.snapshot();
+        const held = st.held || {};
+        nodes.forEach((el) => el.classList.toggle("is-down", !!held[el.dataset.pad]));
+        if (live) {
+          live.textContent = st.connected ? "GAMEPAD CONNECTED · PRESS A BUTTON" : "NO GAMEPAD DETECTED";
+          live.className = "set-status" + (st.connected ? " on" : " off");
+        }
+        padWatch = requestAnimationFrame(tick);
+      };
+      padWatch = requestAnimationFrame(tick);
+    }
+
     function settingsView() {
       if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
       const s = settings.get();
@@ -203,8 +260,9 @@
         (() => {
           const pads = window.__gamepads;
           const on = !!(pads && pads.connected && pads.connected());
-          return '<p class="set-status ' + (on ? "on" : "off") + '">' + (on ? "GAMEPAD CONNECTED" : "NO GAMEPAD DETECTED") + "</p>";
+          return '<p class="set-status ' + (on ? "on" : "off") + '" id="pad-live">' + (on ? "GAMEPAD CONNECTED" : "NO GAMEPAD DETECTED") + "</p>";
         })() +
+        padDiagram() +
         range("padSensitivity", 0.3, 2.5, 0.05, "STICK SENSITIVITY", (v) => Number(v).toFixed(2) + "x") +
         range("padDeadzone", 0.05, 0.4, 0.01, "STICK DEADZONE", (v) => Number(v).toFixed(2)) +
         range("padTrigger", 0.1, 0.8, 0.05, "TRIGGER THRESHOLD", (v) => Number(v).toFixed(2)) +
@@ -217,6 +275,7 @@
     }
 
     function render() {
+      stopPadWatch();
       title.textContent = tab.toUpperCase();
       root.querySelectorAll("[data-tab]").forEach((b) => b.classList.toggle("is-on", b.dataset.tab === tab));
       body.innerHTML = tab === "career" ? careerView()
@@ -224,6 +283,7 @@
         : tab === "armoury" ? armouryView()
         : tab === "settings" ? settingsView()
         : modesView();
+      if (tab === "settings") watchPad();
     }
 
     function open(next) {
@@ -239,6 +299,7 @@
       // Never leave the game deaf because a bind capture was abandoned.
       binding = null;
       window.__bindingKey = null;
+      stopPadWatch();
     }
     const isOpen = () => !root.hidden;
 

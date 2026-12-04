@@ -256,6 +256,46 @@ body.hub-open { overflow: hidden; }
 }
 #pad-status.off { border-left-color: var(--sp-mute); color: var(--sp-dim); }
 #pad-status.pad-hide { opacity: 0; }
+
+/* Live controller in SETTINGS: flat silhouette, brand keys, lit while held. */
+.pad-map {
+  display: block;
+  width: 100%;
+  max-width: 420px;
+  margin: 4px auto 12px;
+}
+.pad-body {
+  fill: rgba(255, 255, 255, 0.03);
+  stroke: var(--sp-line);
+  stroke-width: 1.5;
+}
+.pad-key rect, .pad-key circle {
+  fill: var(--plum);
+  stroke: var(--sp-line);
+  stroke-width: 1.2;
+  transition: fill 0.08s ease, stroke 0.08s ease;
+}
+.pad-key .pad-stick-dot { fill: var(--sp-panel-deep); }
+.pad-key text {
+  fill: var(--sp-dim);
+  font: 800 7px var(--sp-body);
+  letter-spacing: 0.04em;
+  text-anchor: middle;
+  dominant-baseline: central;
+  pointer-events: none;
+}
+.pad-key text.pad-cap { font-size: 5px; letter-spacing: 0.14em; fill: var(--sp-mute); }
+.pad-key.is-down rect, .pad-key.is-down circle {
+  fill: var(--sp-accent);
+  stroke: var(--sp-accent);
+}
+.pad-key.is-down .pad-stick-dot { fill: var(--night); }
+.pad-key.is-down .pad-stick-dot + text { fill: var(--sp-ink-strong); }
+.pad-key.is-down text { fill: var(--night); }
+.pad-key.is-down text.pad-cap { fill: var(--sp-accent); }
+.pad-key.is-down { filter: drop-shadow(0 0 5px rgba(255, 210, 122, 0.55)); }
+.pad-guide { fill: none; stroke: var(--sp-line); stroke-width: 1.2; }
+.pad-logo { fill: var(--sp-accent); opacity: 0.7; }
 .set-seg { display: flex; gap: 4px; }
 .set-seg button {
   padding: 6px 11px;

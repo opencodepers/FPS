@@ -148,28 +148,57 @@
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
   <link rel="stylesheet" href="css/menu.css?v=7">
-  <link rel="stylesheet" href="css/lobby.css?v=1">
-  <link rel="stylesheet" href="css/hub.css?v=6">
+  <link rel="stylesheet" href="css/lobby.css?v=2">
+  <link rel="stylesheet" href="css/hub.css?v=7">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
 <div id="sp-loading">
   <div class="ld-sky"></div>
+  <div class="ld-glow" aria-hidden="true"></div>
+  <div class="ld-rays" aria-hidden="true"></div>
   <div class="ld-sun"></div>
+  <div class="ld-haze" aria-hidden="true"></div>
   <svg class="ld-hill ld-h3" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 250 C160 150 330 230 520 170 S860 110 1060 190 S1440 130 1600 210 V400 H0Z"/></svg>
   <svg class="ld-hill ld-h2" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 230 C220 110 420 250 640 190 S1000 90 1220 200 S1500 150 1600 180 V400 H0Z"/></svg>
   <svg class="ld-hill ld-h1" viewBox="0 0 1600 400" preserveAspectRatio="none" aria-hidden="true"><path d="M0 210 C180 150 360 260 600 215 S980 150 1180 225 S1480 190 1600 235 V400 H0Z"/></svg>
   <div class="ld-field" id="ld-field" aria-hidden="true"></div>
   <div class="ld-shards" id="ld-shards" aria-hidden="true"></div>
+  <div class="ld-vig" aria-hidden="true"></div>
+  <div class="ld-grain" aria-hidden="true"></div>
+
+  <div class="ld-top">
+    <span class="ld-top-l">SHATTER <b>SLING</b> <em>//</em> DEPLOYMENT</span>
+    <span class="ld-top-r"><i></i>SOLO SESSION · SYSTEMS NOMINAL</span>
+  </div>
+
+  <aside class="ld-brief">
+    <small>MATCH BRIEF</small>
+    <h3>Shield Core Arena</h3>
+    <ul>
+      <li><b>MODE</b><span>TEAM DEATHMATCH</span></li>
+      <li><b>SQUAD</b><span>3 V 3 · BOTS FILL</span></li>
+      <li><b>CORE</b><span>AEGIS</span></li>
+      <li><b>MAP</b><span>THE FRACTURE</span></li>
+    </ul>
+  </aside>
+
+  <aside class="ld-op">
+    <span class="ld-op-badge">001</span>
+    <div><small>OPERATOR</small><b>PLAYER ONE</b><em>RECRUIT · LEVEL 01</em></div>
+  </aside>
+
   <div class="ld-center">
-    <div class="ld-chip">SEASON 01 · THE FRACTURE</div>
+    <div class="ld-chip"><i></i>SEASON 01 · THE FRACTURE<i></i></div>
     <h1 class="ld-logo"><span class="ld-a">SHATTER</span><span class="ld-b">SLING</span></h1>
+    <p class="ld-tag">BREAK THE SHIELD · SLING THE SHARDS</p>
     <div class="ld-by">SHATTERED VIOLET GAMES</div>
   </div>
+
   <div class="ld-bottom">
-    <div class="ld-row"><span id="sp-load-status">INITIALISING SYSTEMS</span><b id="sp-load-percent">0%</b></div>
-    <div class="sp-track"><div id="sp-load-fill"></div></div>
-    <p id="sp-load-tip">Hold R to carry a crate. Throw it at someone.</p>
+    <div class="ld-row"><span class="ld-status"><i class="ld-eq" aria-hidden="true"><u></u><u></u><u></u><u></u></i><span id="sp-load-status">TUNING SHARD PHYSICS</span></span><b id="sp-load-percent">0%</b></div>
+    <div class="sp-track"><div id="sp-load-fill"></div><div class="ld-ticks" aria-hidden="true"></div></div>
+    <div class="ld-meta"><span>BUILD 0.9</span><span id="sp-load-tip">Hold R to carry a crate. Throw it at someone.</span><span id="sp-load-stage">STAGE 01</span></div>
   </div>
 </div>
 
@@ -409,7 +438,7 @@
 <script src="js/net.js?v=10"></script>
 <script src="js/weapon.js?v=23"></script>
 <script src="js/grab.js?v=4"></script>
-<script src="js/quality.js?v=4"></script>
+<script src="js/quality.js?v=5"></script>
 <script src="js/tracks.js?v=3"></script>
 <script src="js/progress.js?v=1"></script>
 <script src="js/operators.js?v=1"></script>
@@ -418,11 +447,11 @@
 <script src="js/gadgets.js?v=1"></script>
 <script src="js/ai-roles.js?v=1"></script>
 <script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=6"></script>
+<script src="js/hub.js?v=7"></script>
 <script src="js/settings.js?v=2"></script>
-<script src="js/gamepad.js?v=2"></script>
+<script src="js/gamepad.js?v=3"></script>
 <script src="js/keybinds.js?v=3"></script>
 <script src="js/main.js?v=106"></script>
-<script src="js/menu.js?v=9"></script>
+<script src="js/menu.js?v=10"></script>
 </body>
 </html>

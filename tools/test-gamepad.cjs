@@ -31,7 +31,7 @@ function fakePad(over) {
 const gp = window.createGamepad();
 
 check(gp.poll([]).connected === false, "no pad means nothing is held");
-check(gp.poll([]).held.fire === false, "disconnected pad reports no fire");
+check(!gp.poll([]).held.fire, "disconnected pad reports no fire");
 
 // Stick deadzone and normalisation.
 let p = gp.poll([fakePad({ axes: [0.05, -0.05, 0.9, 0] })]);
@@ -66,6 +66,17 @@ p = gp.poll([fakePad({})]);
 check(p.connected === true, "pad is still connected");
 p = gp.poll([]);
 check(p.connected === false && Object.keys(p.held).length === 0, "unplugging resets held state");
+
+// The settings diagram reads a snapshot; it must not eat the match's edges.
+const gpRead = window.createGamepad();
+gpRead.poll([]);
+let snap = gpRead.snapshot([fakePad({ pressed: [0, 2], values: { 7: 1 } })]);
+check(snap.connected && snap.held.jump && snap.held.ability && snap.held.fire, "snapshot reports held buttons");
+check(snap.edges === undefined, "snapshot does not report edges");
+p = gpRead.poll([fakePad({ pressed: [0, 2], values: { 7: 1 } })]);
+check(p.edges.jump && p.edges.ability && p.edges.fire, "a snapshot does not consume the next edge");
+snap = gpRead.snapshot([]);
+check(!snap.connected && Object.keys(snap.held).length === 0, "snapshot is neutral without a pad");
 
 // Rumble only when the pad exposes an actuator.
 check(gp.rumble(0.5, 100) === false, "rumble is safe without an actuator");

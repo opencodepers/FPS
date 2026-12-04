@@ -447,6 +447,21 @@
       }
     }
 
+    function state() {
+      return {
+        profile: name,
+        label: p().label,
+        scale: +scale.toFixed(2),
+        fps: Math.round(fps),
+        shed,
+        env: useEnv ? p().env : 0,
+        probe: !!probe,
+        ssao: !!ssao,
+        ssr: !!ssr,
+        dof: !!(pipeline && pipeline.depthOfFieldEnabled),
+      };
+    }
+
     apply(name);
 
     return {
@@ -465,18 +480,7 @@
       aim,
       update: adapt,
       label: () => p().label,
-      state: () => ({
-        profile: name,
-        label: p().label,
-        scale: +scale.toFixed(2),
-        fps: Math.round(fps),
-        shed,
-        env: useEnv ? p().env : 0,
-        probe: !!probe,
-        ssao: !!ssao,
-        ssr: !!ssr,
-        dof: !!(pipeline && pipeline.depthOfFieldEnabled),
-      }),
+      state,
     };
   }
 

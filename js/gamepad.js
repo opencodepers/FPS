@@ -56,16 +56,9 @@
       return !!b.pressed || value(p, i) > triggerAt;
     }
 
-    function poll(list) {
-      const p = pick(list);
-      if (!p) {
-        prev = {};
-        return {
-          connected: false, id: null,
-          move: { x: 0, y: 0 }, look: { x: 0, y: 0 },
-          held: {}, edges: {},
-        };
-      }
+    // One read of the physical pad. No edge state changes here, so the UI can
+    // look at the pad without stealing presses from the match.
+    function read(p) {
       const held = {
         fire: value(p, B.rt) > triggerAt,
         ads: value(p, B.lt) > triggerAt,
@@ -84,17 +77,44 @@
         slot3: down(p, B.down),
         slot4: down(p, B.left),
       };
-      const edges = {};
-      for (const k of Object.keys(held)) edges[k] = held[k] && !prev[k];
-      prev = held;
       return {
         connected: true,
         id: p.id || "gamepad",
         move: { x: axis(p, 0), y: axis(p, 1) },
         look: { x: axis(p, 2), y: axis(p, 3) },
         held,
+      };
+    }
+
+    function neutral() {
+      return {
+        connected: false, id: null,
+        move: { x: 0, y: 0 }, look: { x: 0, y: 0 },
+        held: {},
+      };
+    }
+
+    function poll(list) {
+      const p = pick(list);
+      if (!p) { prev = {}; return neutral(); }
+      const state = read(p);
+      const edges = {};
+      for (const k of Object.keys(state.held)) edges[k] = state.held[k] && !prev[k];
+      prev = state.held;
+      return {
+        connected: true,
+        id: state.id,
+        move: state.move,
+        look: state.look,
+        held: state.held,
         edges,
       };
+    }
+
+    // Read-only view for UI: current buttons and sticks, never edges.
+    function snapshot(list) {
+      const p = pick(list);
+      return p ? read(p) : neutral();
     }
 
     // Rumble where the browser supports it; silent otherwise.
@@ -114,7 +134,7 @@
     }
 
     return {
-      poll, rumble, setOptions, connected: () => !!pick(), MAP: B,
+      poll, snapshot, rumble, setOptions, connected: () => !!pick(), MAP: B,
       get deadzone() { return dead; }, get trigger() { return triggerAt; },
     };
   }

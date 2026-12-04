@@ -7,6 +7,7 @@
   const status = document.getElementById("sp-load-status");
   const percent = document.getElementById("sp-load-percent");
   const fill = document.getElementById("sp-load-fill");
+  const stageEl = document.getElementById("sp-load-stage");
   const canvas = document.getElementById("renderCanvas");
   const roomsEl = document.getElementById("sp-rooms");
   const roomNote = document.getElementById("sp-room-note");
@@ -258,7 +259,7 @@
   const field = document.getElementById("ld-field");
   if (field) {
     const cols = ["#ff8c1a", "#ffb42b", "#fff0da", "#ff6a1f", "#e0568f"];
-    for (let i = 0; i < 80; i++) {
+    for (let i = 0; i < 120; i++) {
       const y = Math.random() * 62;
       const el = document.createElement("i");
       el.className = "ld-fl";
@@ -303,7 +304,8 @@
   function setReady() {
     if (ready || !window.__spReady) return;
     ready = true;
-    status.textContent = "GAME READY";
+    status.textContent = "ARENA READY";
+    if (stageEl) stageEl.textContent = "READY";
     percent.textContent = "100%";
     fill.style.width = "100%";
     start.disabled = false;
@@ -323,8 +325,14 @@
     fakeProgress = Math.min(88, fakeProgress + Math.random() * 5);
     fill.style.width = fakeProgress + "%";
     percent.textContent = Math.floor(fakeProgress) + "%";
-    if (fakeProgress > 30) status.textContent = "LOADING OPERATOR";
-    if (fakeProgress > 65) status.textContent = "PREPARING ARENA";
+    if (fakeProgress > 30) {
+      status.textContent = "ASSEMBLING OPERATOR";
+      if (stageEl) stageEl.textContent = "STAGE 02";
+    }
+    if (fakeProgress > 65) {
+      status.textContent = "CALIBRATING SHARD ARCS";
+      if (stageEl) stageEl.textContent = "STAGE 03";
+    }
     setReady();
   }, 180);
   const readyTimer = setInterval(() => {

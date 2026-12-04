@@ -462,7 +462,9 @@ as mouse and keyboard: whichever input moves last wins that frame.
 
 SETTINGS tunes the pad live: **stick sensitivity**, **stick deadzone**
 (0.05–0.40) and **trigger threshold** (0.10–0.80), plus a status line that reads
-CONNECTED / NO GAMEPAD DETECTED. Mouse aim has its own **sensitivity** and a
+CONNECTED / NO GAMEPAD DETECTED and a controller diagram that lights each button
+and stick as it is held. The diagram reads a *snapshot*, which never advances the
+edge state, so it cannot swallow a press the match is waiting for. Mouse aim has its own **sensitivity** and a
 separate **ADS sensitivity** multiplier, so aiming down sights can be slower
 than hip fire without changing the base. A connect or unplug mid-match flashes
 GAMEPAD CONNECTED / GAMEPAD DISCONNECTED in the HUD for a couple of seconds.
