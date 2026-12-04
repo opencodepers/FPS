@@ -76,6 +76,7 @@
     // Weapon identity and the equipped attachments: cadence, recoil pattern,
     // reload style and sprint-to-fire all come from js/handling.js.
     const HANDLING = window.spHandling || null;
+    const WP = window.spWeaponPose || null;
     const ATTACH = window.__attachments || null;
     // Attachment recoil is a multiplier on the weapon's own pattern.
     let recoilMul = 1;
@@ -239,6 +240,16 @@
     let spray = 0;
     let sinceShot = 0;
     let sprintFor = 1;
+    // Weapon inspect: seconds left, and its full length so the curve has a
+    // start and an end. The camera is told through player.setInspect.
+    let inspectT = 0;
+    let inspectDur = 0;
+    // Reload/raise presentation for the held props: both are timed by the same
+    // timers the gameplay already runs, so the animation never drifts from the
+    // magazine or the slot change.
+    let reloadDur = 0;
+    let raiseT = 0;
+    let raiseDur = 0;
     let pendingReload = 0;
     let hitTimer = 0;
     let toastTimer = 0;
@@ -306,7 +317,7 @@
     // The armoury can swap a skin mid-session without a reload.
     window.__applyLoadout = paintSkins;
 
-    function placeProp(root, forward, up, side, pitch) {
+    function placeProp(root, forward, up, side, pitch, pose) {
       const f = player.state.facing;
       const fx = Math.sin(f), fz = Math.cos(f);
       root.position.set(
@@ -314,7 +325,14 @@
         player.state.pos.y + up,
         player.state.pos.z + fz * forward - fx * side
       );
-      root.rotation.set(pitch, f, 0);
+      // An inspect pose turns the prop in the hand; otherwise it stays sighted
+      // down the facing direction like the baked rifle.
+      root.position.y += pose ? pose.lift || 0 : 0;
+      root.rotation.set(
+        pitch + (pose ? pose.pitch : 0),
+        f + (pose ? pose.yaw : 0),
+        pose ? pose.roll : 0
+      );
     }
 
     // ---- grenades ---------------------------------------------------------
@@ -365,6 +383,7 @@
       // No shooting at the lobby: the menus sit over the same window.
       if (window.__bindingKey || !window.__spGameStarted) return;
       if (bound("fire", e, "Mouse0")) {
+        cancelInspect();
         trigger = true;
         fireQueued = true;
       }
@@ -384,7 +403,8 @@
       if (e.repeat || window.__bindingKey) return;
       const on = (action, fallback) => bound(action, e, fallback);
       // FIRE can be bound to a key as well as a mouse button.
-      if (on("fire", "Mouse0")) { trigger = true; fireQueued = true; }
+      if (on("fire", "Mouse0")) { cancelInspect(); trigger = true; fireQueued = true; }
+      if (on("inspect", "KeyI")) startInspect();
       if (on("shard", "KeyQ")) queueShard();
       // The ability fires on its cooldown, the finisher needs a wounded target.
       if (on("ability", "KeyX")) useAbility();
@@ -419,14 +439,36 @@
 
     function queueShard() { shardQueued = true; }
 
+    // Inspect: show the weapon off. The prop does the turn for the pistol, the
+    // knife and the grenade; for the rifle the controller orbits the camera to
+    // the side of the body. Firing or reloading takes the weapon back.
+    function cancelInspect() {
+      if (inspectT <= 0) return;
+      inspectT = 0;
+      if (player.setInspect) player.setInspect(false);
+    }
+
+    function startInspect() {
+      if (!rifleUp || reloadTimer > 0 || inspectT > 0 || player.state.down > 0) return false;
+      const identity = identityOf(slot);
+      inspectDur = HANDLING && identity ? HANDLING.base(identity).inspect : 1.6;
+      inspectT = inspectDur;
+      trigger = false;
+      fireQueued = false;
+      if (player.setInspect) player.setInspect(true);
+      return true;
+    }
+
     // A manual reload: a tactical one is shorter and keeps the chambered round,
     // an empty one runs the full cycle. The weapon's identity sets both times.
     function startReload() {
       const def = SLOT_DEFS[slot];
       if (def.reload <= 0 || reloadTimer > 0 || ammo >= def.ammo) return false;
+      cancelInspect();
       const identity = identityOf(slot);
       const rl = HANDLING && identity ? HANDLING.reloadFor(identity, ammo) : null;
-      reloadTimer = (rl ? rl.seconds : def.reload) * MODS.reload;
+      reloadDur = (rl ? rl.seconds : def.reload) * MODS.reload;
+      reloadTimer = reloadDur;
       pendingReload = rl ? rl.to : def.ammo;
       fireQueued = false;
       setAmmoText("RELOADING");
@@ -469,6 +511,7 @@
     function switchSlot(i) {
       i = clamp(Math.round(i), 0, SLOT_DEFS.length - 1);
       if (i === slot) return;
+      cancelInspect();
       ammoLeft[slot] = ammo;
       slot = i;
       ammo = ammoLeft[slot];
@@ -479,6 +522,8 @@
       // than a pistol, so switching is a decision rather than a free reset.
       const swapTo = HANDLING && identityOf(slot) ? HANDLING.base(identityOf(slot)).swap : 0.2;
       cooldown = Math.max(0.12, swapTo);
+      raiseDur = cooldown;
+      raiseT = raiseDur;
       shake = Math.min(shake + 0.012, 0.12);
       bloom = Math.max(bloom, 5);
       // Slot 0 is always the primary rifle body, whichever variant is loaded.
@@ -682,7 +727,9 @@
           if (gtype === "frag" && destruction) destruction.blast(at, NADE_RADIUS, 9, 9);
           // The ground remembers a blast: a scorch and a crater under it.
           if (gtype === "frag" && window.__tracks) {
-            const down = new BABYLON.Ray(at, BABYLON.Axis.Down, 8);
+            // No Axis.Down in this Babylon build: an undefined direction makes
+            // pickWithRay throw inside the render loop.
+            const down = new BABYLON.Ray(at, new BABYLON.Vector3(0, -1, 0), 8);
             const ground = scene.pickWithRay(down, (m) => !!m.isPickable && !/^nade|^fx|^tr_/i.test(m.name || ""));
             const wy = window.__waterY;
             if (ground && ground.hit && wy != null && ground.pickedPoint.y < wy - 0.05) {
@@ -762,6 +809,7 @@
     window.__gunGame = gunGameStep;
 
     function fire() {
+      if (inspectT > 0) return;
       const def = SLOT_DEFS[slot];
       if (def.key === "grenade") { throwGrenade(); return; }
       if (def.key === "knife") { swingKnife(); return; }
@@ -803,7 +851,7 @@
       const to = pick && pick.hit ? pick.pickedPoint.clone() : ray.origin.add(ray.direction.scale(RANGE));
 
       if (fx) {
-        fx.muzzleFlash(from, Math.random() * 6.283);
+        fx.muzzleFlash(from, Math.random() * 6.283, WP ? WP.flash(def.key) : null);
         fx.shotTracer(from, to);
         const f = player.state.facing;
         fx.ejectShell(from, new BABYLON.Vector3(Math.cos(f), 0, -Math.sin(f)));
@@ -951,6 +999,7 @@
       // Raising or lowering the rifle is the game's weapon switch: kick the
       // crosshair and the ammo chip so the change is felt, not just seen.
       if (!!up !== rifleUp) {
+        if (!up) cancelInspect();
         shake = Math.min(shake + 0.018, 0.12);
         if (up) bloom = Math.max(bloom, 7);
         rifleUp = !!up;
@@ -958,6 +1007,16 @@
         if (ammoEl) { ammoEl.classList.remove("swap"); void ammoEl.offsetWidth; ammoEl.classList.add("swap"); }
       }
       aimed = !!aim;
+      if (inspectT > 0) {
+        inspectT = Math.max(0, inspectT - dt);
+        // Sprinting or aiming takes the weapon back: the show is for a still
+        // moment, not something that fights the camera in a fight.
+        if (inspectT > 0 && (aimed || player.state.speed > 5.2)) {
+          inspectT = 0;
+          if (player.setInspect) player.setInspect(false);
+        } else if (inspectT <= 0 && player.setInspect) player.setInspect(false);
+      }
+      const inspectPose = inspectT > 0 && WP ? WP.inspect(inspectDur - inspectT, inspectDur) : null;
       shardCooldown = Math.max(0, shardCooldown - dt);
       if (shardQueued) {
         shardQueued = false;
@@ -965,9 +1024,10 @@
         else if (slot !== 0) showToast("SHARDS FIRE FROM THE RIFLE — PRESS 1");
         else if (shardCooldown <= 0) fireShard();
       }
-      if (crossEl) crossEl.classList.toggle("hidden", !rifleUp);
+      if (crossEl) crossEl.classList.toggle("hidden", !rifleUp || inspectT > 0);
       cooldown = Math.max(0, cooldown - dt);
       const def = SLOT_DEFS[slot];
+      if (raiseT > 0) raiseT = Math.max(0, raiseT - dt);
       if (reloadTimer > 0) {
         reloadTimer -= dt;
         if (reloadTimer <= 0) {
@@ -979,7 +1039,8 @@
       } else if (ammo <= 0 && def.reload > 0) {
         const identity = identityOf(slot);
         const rl = HANDLING && identity ? HANDLING.reloadFor(identity, ammo) : null;
-        reloadTimer = (rl ? rl.seconds : def.reload) * MODS.reload;
+        reloadDur = (rl ? rl.seconds : def.reload) * MODS.reload;
+        reloadTimer = reloadDur;
         pendingReload = rl ? rl.to : def.ammo;
         setAmmoText("RELOADING");
         fireQueued = false;
@@ -1032,9 +1093,22 @@
       props.grenade.setEnabled(showProp && propKey === "grenade");
       if (showProp) {
         const bob = Math.sin(performance.now() / 150) * 0.01 * Math.min(1, player.state.speed / 5);
-        if (propKey === "knife") placeProp(props.knife, 0.5, 1.3 + bob, 0.2, -0.28);
-        else if (propKey === "pistol") placeProp(props.pistol, 0.5, 1.36 + bob, 0.16, 0.02);
-        else placeProp(props.grenade, 0.46, 1.34 + bob, 0.18, 0.1);
+        // One pose composes the three held-weapon moments: the inspect turn, a
+        // reload dip and the raise after a slot change.
+        const rp = WP && reloadTimer > 0 && reloadDur > 0 ? WP.reload(reloadDur - reloadTimer, reloadDur) : null;
+        const ra = WP && raiseDur > 0 ? WP.raise(raiseDur - raiseT, raiseDur).amount : 1;
+        const pose = {
+          pitch: (inspectPose ? inspectPose.pitch : 0) + (rp ? rp.tilt : 0),
+          yaw: inspectPose ? inspectPose.yaw : 0,
+          roll: (inspectPose ? inspectPose.roll : 0) + (rp ? rp.roll : 0),
+          lift: (inspectPose ? inspectPose.lift : 0) - (rp ? rp.dip : 0) - 0.14 * (1 - ra),
+        };
+        const reach = inspectPose ? 0.06 : 0;
+        const root = props[propKey];
+        root.scaling.setAll(0.84 + 0.16 * ra);
+        if (propKey === "knife") placeProp(props.knife, 0.5 + reach, 1.3 + bob, 0.2, -0.28, pose);
+        else if (propKey === "pistol") placeProp(props.pistol, 0.5 + reach, 1.36 + bob, 0.16, 0.02, pose);
+        else placeProp(props.grenade, 0.46 + reach, 1.34 + bob, 0.18, 0.1, pose);
       }
       if (GADGETS) GADGETS.tick(dt);
       updateNades(dt);
@@ -1071,6 +1145,7 @@
     }
 
     function reset() {
+      cancelInspect();
       slot = 0;
       for (let i = 0; i < SLOT_DEFS.length; i++) ammoLeft[i] = SLOT_DEFS[i].ammo;
       ammo = ammoLeft[0];
@@ -1096,9 +1171,10 @@
       setTrigger: (on) => { trigger = !!on; },
       queueFire: () => { fireQueued = true; },
       selectSlot: (i) => switchSlot(Number(i) || 0),
-      cycleGrenadePayload, useAbility, queueShard,
+      cycleGrenadePayload, useAbility, queueShard, inspect: startInspect,
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
         identity: identityOf(slot), spray, sprintFor: +sprintFor.toFixed(2), reloadTactical: ammo > 0 && def.reload > 0,
+        inspect: inspectT > 0, inspectLeft: +inspectT.toFixed(2),
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };
   }

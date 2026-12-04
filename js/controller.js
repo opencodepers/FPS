@@ -21,6 +21,10 @@
   const AIM_DIST = 1.75;       // right-click: tight over-the-shoulder view
   const AIM_SIDE = 0.52;
   const AIM_FOV = 0.62;
+  // Inspecting a weapon borrows the camera for a beat: it swings to the side of
+  // the body and pulls in, so the held gun is readable without a viewmodel.
+  const INSPECT_YAW = 1.05;    // radians the view orbits while inspecting
+  const INSPECT_PULL = 0.52;   // fraction of the chase distance removed
   // U cycles the camera around the character: chase, front, side.
   const VIEW_YAW = [0, Math.PI, Math.PI * 0.5];
   const SLOPE_SLOW = 0.38;    // uphill speed lost at climb = 1
@@ -35,6 +39,7 @@
   // camera work (stride bob, landing dip) that makes speed readable.
   const SLIDE_TIME = 0.9;     // seconds before a slide is spent
   const SLIDE_BOOST = 1.14;   // kick on entering the slide
+  const SLIDE_JUMP = 0.3;     // crouched takeoff read after a slide-jump
   const SLIDE_DECEL = 8.5;    // friction while sliding
   const MANTLE_TIME = 0.28;   // pose/camera tell after a pull-up
   const EPS = 1e-4;
@@ -69,6 +74,7 @@
       down: 0,        // seconds left on a full collapse (death)
       slide: 0,       // seconds left on a power slide
       slideAmt: 0,    // eased 0..1 pose and camera amount for the slide
+      slideJump: 0,   // seconds of crouched takeoff after a slide-jump
       mantle: 0,      // ledge pull-up tell, seconds
       mantleLock: 0,  // cooldown so one ledge cannot be grabbed twice
       drive: 0,       // sprint intent: leads the speed with lean and FOV
@@ -86,6 +92,8 @@
     let camDist = CAM_DIST;
     let aim = 0;        // 0 hip camera, 1 fully aiming
     let aimHeld = false;
+    let inspectHeld = false;
+    let inspectAmt = 0; // eased 0..1 weapon-inspect camera amount
     let camMode = 0;
     let viewOffset = 0;
     // Aiming shoulder: +1 over the right shoulder, -1 over the left. Eased, so
@@ -419,6 +427,7 @@
         vel.z = approach(vel.z, wanted.z, accel * dt);
       }
       state.slideAmt += ((state.slide > 0 ? 1 : 0) - state.slideAmt) * (1 - Math.exp(-16 * dt));
+      state.slideJump = Math.max(0, state.slideJump - dt);
 
       // Coyote time: keep a short window after leaving a ledge.
       if (state.grounded) state.coyoteTimer = 0.12;
@@ -430,6 +439,9 @@
       const canJump = state.grounded || state.coyoteTimer > 0;
       if (state.jumpBufferTimer > 0 && canJump && ctrl > 0.35) {
         // A slide-jump keeps the slide's momentum: crouch, hop, keep flying.
+        // The timer is what lets the animator keep the crouch legs through the
+        // takeoff instead of swapping straight to the standing jump.
+        state.slideJump = state.slide > 0 ? SLIDE_JUMP : 0;
         if (state.slide > 0) state.slide = 0;
         vel.x *= 1.02;
         vel.z *= 1.02;
@@ -590,11 +602,14 @@
 
       // ------------------------------------------------------------ camera
       aim += ((aimHeld ? 1 : 0) - aim) * (1 - Math.exp(-12 * dt));
-      const distTarget = CAM_DIST + (AIM_DIST - CAM_DIST) * aim + 0.28 * state.slideAmt;
+      inspectAmt += ((inspectHeld ? 1 : 0) - inspectAmt) * (1 - Math.exp(-9 * dt));
+      state.inspectAmt = inspectAmt;
+      const distTarget = (CAM_DIST + (AIM_DIST - CAM_DIST) * aim + 0.28 * state.slideAmt)
+        * (1 - INSPECT_PULL * inspectAmt);
       // the camera mode yaw is eased, so U swings the view around instead of
-      // cutting to the new angle
+      // cutting to the new angle; an inspect adds a temporary orbit on top
       viewOffset += (VIEW_YAW[camMode] - viewOffset) * (1 - Math.exp(-9 * dt));
-      const viewYaw = camYaw + viewOffset;
+      const viewYaw = camYaw + viewOffset + INSPECT_YAW * inspectAmt;
       // aim slides the view over the chosen shoulder and raises it to the head
       shoulder += (shoulderTarget - shoulder) * (1 - Math.exp(-12 * dt));
       const side = new BABYLON.Vector3(-Math.cos(viewYaw), 0, Math.sin(viewYaw));
@@ -648,6 +663,12 @@
       aimHeld = !!held;
     }
 
+    // Weapon inspect: the camera does the showing, so it works for the baked
+    // rifle and the procedural props alike.
+    function setInspect(held) {
+      inspectHeld = !!held;
+    }
+
     function setCamera(mode) {
       camMode = ((Math.round(mode) % VIEW_YAW.length) + VIEW_YAW.length) % VIEW_YAW.length;
       return camMode;
@@ -671,6 +692,8 @@
       viewOffset = VIEW_YAW[camMode];
       shoulder = 1;
       shoulderTarget = 1;
+      inspectHeld = false;
+      inspectAmt = 0;
       visualY = spawn.y;
       facingYaw = camYaw + Math.PI;
       state.facing = facingYaw;
@@ -686,6 +709,7 @@
       state.down = 0;
       state.slide = 0;
       state.slideAmt = 0;
+      state.slideJump = 0;
       state.mantle = 0;
       state.mantleLock = 0;
       state.drive = 0;
@@ -733,7 +757,7 @@
     }
 
     return {
-      state, update, reset, input, setAim, setCamera, nextCamera, swapShoulder, setSpeedScale, stagger, collapse,
+      state, update, reset, input, setAim, setInspect, setCamera, nextCamera, swapShoulder, setSpeedScale, stagger, collapse,
       // Right-stick look: dx/dy are -1..1, scaled by dt so pad and mouse aim
       // feel the same regardless of frame rate.
       look: (dx, dy, dt) => {

@@ -96,23 +96,32 @@
   // three quality profiles instead of a fixed bloom + vignette chain.
 
   // ---------------------------------------------------------------- lights
+  // The office is the one PBR map with no image-based lighting: its materials
+  // have environmentIntensity 0 and the roof blocks the sun, so the old
+  // hemisphere level left the whole interior nearly black. Give the indoors
+  // more sky bounce instead of adding another light (which would recompile
+  // every PBR shader).
+  const wantedMap = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
+  const indoor = wantedMap === "office" || (!wantedMap && !!window.Office);
   const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.2, 1, 0.15), scene);
-  hemi.intensity = 0.58;
+  hemi.intensity = indoor ? 0.78 : 0.58;
   hemi.diffuse = new BABYLON.Color3(0.95, 0.97, 1);
   hemi.groundColor = new BABYLON.Color3(0.36, 0.42, 0.48);
 
   const sun = new BABYLON.DirectionalLight("sun", new BABYLON.Vector3(-0.55, -1, 0.42), scene);
   sun.position = new BABYLON.Vector3(18, 28, -20);
-  sun.intensity = 2.5;
+  sun.intensity = indoor ? 2.75 : 2.5;
   sun.diffuse = new BABYLON.Color3(1, 0.95, 0.86);
 
   const fill = new BABYLON.DirectionalLight("fill", new BABYLON.Vector3(0.7, -0.3, -0.7), scene);
-  fill.intensity = 0.5;
+  fill.intensity = indoor ? 0.62 : 0.5;
   fill.diffuse = new BABYLON.Color3(0.72, 0.84, 1);
 
-  const shadows = new BABYLON.ShadowGenerator(1024, sun);
+  // 1024 over the whole arena made every edge visibly stair-stepped; 2048
+  // halves the shadow texel footprint. PCF filtering softens what is left.
+  const shadows = new BABYLON.ShadowGenerator(2048, sun);
   shadows.usePercentageCloserFiltering = true;
-  shadows.filteringQuality = BABYLON.ShadowGenerator.QUALITY_MEDIUM;
+  shadows.filteringQuality = BABYLON.ShadowGenerator.QUALITY_HIGH;
   shadows.bias = 0.0008;
   shadows.normalBias = 0.02;
   shadows.darkness = 0.35;
@@ -877,7 +886,9 @@
             if (!wading) fx.dustPuff(feet, sprinting ? 5 : 3, 0.65);
             // What is underfoot decides the footstep sample and whether the
             // ground keeps a mark. One probe for both, once per stride.
-            const probe = new BABYLON.Ray(feet.add(new BABYLON.Vector3(0, 0.15, 0)), BABYLON.Axis.Down, 0.6);
+            // Axis.Down does not exist in this Babylon build; an undefined
+            // direction makes pickWithRay throw and kills the render loop.
+            const probe = new BABYLON.Ray(feet.add(new BABYLON.Vector3(0, 0.15, 0)), new BABYLON.Vector3(0, -1, 0), 0.6);
             const under = scene.pickWithRay(probe, (m) => !!m.isPickable);
             const name = under && under.hit ? under.pickedMesh.name : "";
             if (audio) {
@@ -908,7 +919,7 @@
       if (combat) combat.update(rawDt);
       if (crosshair) crosshair.setAiming(playing && !player.state.down && (aimHeld || forceAim));
       const back = cmd.forward < 0 && cmd.right === 0;
-      animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp);
+      animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp, player.state.slideAmt, player.state.justJumped, player.state.slideJump);
       if (weapon) weapon.update(dt, rifleUp, playing && (aimHeld || forceAim));
       // After the controller has written the camera, so the hero shot wins.
       if (showcase) showcase.update(dt);

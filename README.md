@@ -64,7 +64,7 @@ offline build falls back to Arial Narrow and the system UI font.
 | `js/juice.js` | floating damage numbers, damage-direction arc, hit vignette |
 | `js/audio.js` | WebAudio bus: Kenney CC0 foley plus synthesised shots/blasts, distance falloff and stereo panning |
 | `js/pickups.js` | dropped rifles, medkits and ammo crates: take with `E`, rifle swaps with the one in hand |
-| `js/weapon.js` | four slots (rifle / pistol / knife / grenade), recoil + fov kick, shells, surface impacts, reload bar, grenade arc + blast, Shard shots on `Q` |
+| `js/weapon.js` | four slots (rifle / pistol / knife / grenade), recoil + fov kick, shells, surface impacts, reload bar, grenade arc + blast, Shard shots on `Q`, weapon inspect on `I` |
 | `js/shields.js` | shield-core and Shard rules, pure logic |
 | `js/battle.js` | 3v3 bots, Shard economy runtime, battle HUD |
 | `vendor/babylon.js` | vendored Babylon UMD core build |
@@ -90,7 +90,9 @@ aim/idle/shoot/reload, sword attacks/idle, spell, dance, death, hits, interact.
 
 Clips are in-place and not retargeted. `js/animations.js` blends by speed and
 scales playback by the distance covered per stride (including the slope), and
-`js/footik.js` does the final per-foot placement on the ground.
+`js/footik.js` does the final per-foot placement on the ground. `Jump_Start`
+plays as the takeoff beat before the airborne loop, and `Crouch_Fwd_Loop` is the
+leg layer for a power slide, so both stay busy without new assets.
 
 The walk clip's stance phase covers 1.05 m/s of ground, measured with
 `node tools/stride.cjs`, so it plays at ~1.9x while the controller walks at

@@ -8,9 +8,11 @@
   "use strict";
 
   // The player's own suit.
+  // A gunmetal field suit, not a purple toy: the violet stays in the UI and
+  // the squad rings, where it reads as team identity rather than clothing.
   const COLOURS = {
-    M_Main: "#8d6bff",     // suit and limbs
-    M_Joints: "#251845",   // knees, elbows, neck
+    M_Main: "#474c56",     // suit and limbs
+    M_Joints: "#171a20",   // knees, elbows, neck
   };
 
   // Squad suits, indexed by team (0 = the player's side, 1 = the other side).
@@ -23,6 +25,21 @@
   const parsed = {};
   for (const [name, hex] of Object.entries(COLOURS)) {
     parsed[name] = BABYLON.Color3.FromHexString(hex);
+  }
+
+  // Material roles, not just colours: the suit is soft fabric and the joints
+  // are rubber-capped hardware, so they catch the sun differently. Applied to
+  // the player and to each team clone, so every operator shares the finish.
+  const FINISH = {
+    M_Main: { metallic: 0.06, roughness: 0.6 },
+    M_Joints: { metallic: 0.3, roughness: 0.42 },
+  };
+
+  function finish(mat, name) {
+    const f = FINISH[name];
+    if (!f) return;
+    if (typeof mat.metallic === "number") mat.metallic = f.metallic;
+    if (typeof mat.roughness === "number") mat.roughness = f.roughness;
   }
 
   function apply(mat, hex) {
@@ -41,6 +58,7 @@
       if (!colour) continue;
       seen.add(mat);
       if (typeof mat.unfreeze === "function") mat.unfreeze();
+      finish(mat, mat.name);
       if (mat.albedoColor) mat.albedoColor = colour.clone();
       else if (mat.diffuseColor) mat.diffuseColor = colour.clone();
     }
@@ -64,6 +82,7 @@
       if (!clone) {
         clone = src.clone(src.name + "_team" + index);
         if (typeof clone.unfreeze === "function") clone.unfreeze();
+        finish(clone, src.name);
         apply(clone, suit[src.name]);
         cache.set(src, clone);
       }

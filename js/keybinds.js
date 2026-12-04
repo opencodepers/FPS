@@ -24,6 +24,7 @@
     { id: "ability", label: "ABILITY", group: "COMBAT", def: "KeyX" },
     { id: "finisher", label: "FINISHER", group: "COMBAT", def: "KeyB" },
     { id: "reload", label: "RELOAD", group: "COMBAT", def: "KeyY" },
+    { id: "inspect", label: "INSPECT WEAPON", group: "COMBAT", def: "KeyI" },
     { id: "interact", label: "INTERACT / DRAG", group: "COMBAT", def: "KeyE" },
     { id: "slot1", label: "SLOT 1 · RIFLE", group: "WEAPONS", def: "Digit1" },
     { id: "slot2", label: "SLOT 2 · PISTOL", group: "WEAPONS", def: "Digit2" },

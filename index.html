@@ -32,7 +32,16 @@
   #hud .meta span { color:var(--petal); font-weight:800; }
   #hud .meta span.air { color:var(--daisy); }
   #hud .meta span.ground { color:var(--ok); }
-  #hud .keys { margin-top:9px; font:700 9px/1.7 var(--body); letter-spacing:.09em; color:var(--mute); }
+  /* Match HUD keeps only what a player uses mid-fight: weapon, ammo, vitals,
+     crosshair, kill feed and objective notices. Debug readouts, stat counters
+     and control crib sheets stay out of the way. */
+  #hud .debug, #hud .stats, #gunhint, #hint { display:none !important; }
+  /* Match HUD: one small ammo chip top-left, vitals bottom-left, no title, no
+     weapon-slot crib strip, no server chip. The game stays the focus. */
+  #hud { padding:9px 11px 8px; }
+  #hud h1 { display:none; }
+  #hud .core { margin-top:0; gap:12px; }
+  #slots, #mp-status { display:none !important; }
   #hud .keys kbd { font:italic 800 10px var(--display); color:var(--petal); background:var(--plum);
     border:0; border-radius:0; clip-path:var(--cut-in); padding:1px 5px; }
   #status { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none;
@@ -466,25 +475,21 @@
 
 <div id="hud">
   <h1>SHATTER <b>SLING</b></h1>
-  <div class="meta">
+  <div class="meta core">
+    <div>SLOT <span id="wname">RIFLE</span></div>
+    <div>AMMO <span id="ammo">30 / 30</span></div>
+  </div>
+  <div class="meta debug">
     <div>SPEED <span id="mSpeed">0.0</span></div>
     <div>STATE <span id="mState">idle</span></div>
     <div><span id="mGround" class="ground">GROUND</span></div>
     <div>CAM <span id="mCam">CHASE</span></div>
     <div>FPS <span id="mFps">60</span></div>
-    <div>SLOT <span id="wname">RIFLE</span></div>
-    <div>AMMO <span id="ammo">30 / 30</span></div>
     <div>LVL <span id="mLevel">1</span></div>
     <div>XP <span id="mXp">0/150</span></div>
     <div>DAILY <span id="mDaily">–</span></div>
   </div>
-  <div class="meta"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
-  <div class="keys">
-    <kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> WALK &middot; <kbd>SHIFT</kbd> SPRINT<br>
-    <kbd>SPACE</kbd> JUMP &middot; <kbd>CTRL</kbd> SLIDE &middot; <kbd>T</kbd> RESET &middot; <kbd>R</kbd> CARRY / THROW &middot; <kbd>U</kbd> CAMERA &middot; <kbd>F</kbd> HOLD RIFLE<br>
-    <kbd>F</kbd> + <kbd>LMB</kbd> SHOOT &middot; <kbd>Q</kbd> SHARD SHOT<br>
-    MOUSE LOOK &middot; <kbd>ESC</kbd> RELEASE
-  </div>
+  <div class="meta stats"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
 </div>
 <div id="battle-hud">
   <div class="bh-top"><b id="bh-core-name">AEGIS</b><span id="bh-core-tier">BALANCED</span><i id="bh-state">SHIELD UP</i></div>
@@ -510,7 +515,7 @@
 <div id="multikill"></div>
 <div id="shield-break"></div>
 <div id="toast"></div>
-<div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; 1-4 SWITCH &middot; G GRENADE TYPE &middot; X ABILITY &middot; B FINISHER &middot; TAB STATS &middot; E DRAG BODY &middot; M MUTES</div>
+<div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; I INSPECT &middot; 1-4 SWITCH &middot; G GRENADE TYPE &middot; X ABILITY &middot; B FINISHER &middot; TAB STATS &middot; E DRAG BODY &middot; M MUTES</div>
 <div id="draghint">HOLD E &mdash; DRAG BODY</div>
 <div id="pickuphint">E &mdash; TAKE</div>
 <div id="slots"><i>1 RIFLE</i><i>2 PISTOL</i><i>3 KNIFE</i><i>4 GRENADE</i></div>
@@ -528,12 +533,12 @@
 <script src="assets/quaternius-mannequin.js?v=3"></script>
 <script src="js/world.js?v=3"></script>
 <script src="js/destruction.js?v=1"></script>
-<script src="js/office.js?v=1"></script>
+<script src="js/office.js?v=3"></script>
 <script src="js/island.js?v=7"></script>
-<script src="js/controller.js?v=20"></script>
-<script src="js/animations.js?v=28"></script>
+<script src="js/controller.js?v=22"></script>
+<script src="js/animations.js?v=30"></script>
 <script src="js/footik.js?v=8"></script>
-<script src="js/fx.js?v=6"></script>
+<script src="js/fx.js?v=8"></script>
 <script src="js/juice.js?v=2"></script>
 <script src="js/audio.js?v=4"></script>
 <script src="js/handling.js?v=1"></script>
@@ -547,17 +552,18 @@
 <script src="js/pickups.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
-<script src="js/mannequin-paint.js?v=2"></script>
+<script src="js/mannequin-paint.js?v=4"></script>
 <script src="js/battle.js?v=26"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=10"></script>
-<script src="js/weapon.js?v=25"></script>
+<script src="js/weapon-pose.js?v=1"></script>
+<script src="js/weapon.js?v=27"></script>
 <script src="js/grab.js?v=4"></script>
 <script src="js/combat.js?v=1"></script>
 <script src="js/crosshair.js?v=1"></script>
-<script src="js/quality.js?v=5"></script>
+<script src="js/quality.js?v=10"></script>
 <script src="js/tracks.js?v=3"></script>
 <script src="js/progress.js?v=2"></script>
 <script src="js/operators.js?v=1"></script>
@@ -569,8 +575,8 @@
 <script src="js/hub.js?v=9"></script>
 <script src="js/settings.js?v=4"></script>
 <script src="js/gamepad.js?v=3"></script>
-<script src="js/keybinds.js?v=4"></script>
-<script src="js/main.js?v=108"></script>
+<script src="js/keybinds.js?v=5"></script>
+<script src="js/main.js?v=113"></script>
 <script src="js/menu.js?v=10"></script>
 </body>
 </html>

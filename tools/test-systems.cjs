@@ -19,6 +19,7 @@ const FILES = [
   "js/audio-space.js",
   "js/minimap.js",
   "js/ai-roles.js",
+  "js/weapon-pose.js",
 ];
 
 function storage() {
@@ -50,6 +51,7 @@ const Soc = sandbox.createSocial;
 const Chal = sandbox.createChallenges;
 const Space = sandbox.spAudioSpace;
 const Map2 = sandbox.spMinimap;
+const Pose = sandbox.spWeaponPose;
 
 let pass = 0;
 const fails = [];
@@ -273,6 +275,17 @@ const hard = sandbox.aiDifficulty(30, "tdm");
 ok("training bots are gentler", easy.aim < hard.aim, { easy, hard });
 ok("difficulty is bounded", hard.aim <= 1.3 && hard.rate <= 1.3);
 ok("grenades only in the band", sandbox.aiNadeReady(12, 0) && !sandbox.aiNadeReady(3, 0) && !sandbox.aiNadeReady(12, 4));
+
+// ---------------------------------------------------------------- presentation
+ok("inspect starts and ends neutral", Pose.inspect(0, 1.6).amount === 0 && Pose.inspect(1.6, 1.6).amount < 0.001);
+ok("inspect holds the weapon turned", Pose.inspect(0.8, 1.6).amount > 0.9 && Pose.inspect(0.8, 1.6).yaw > 1.5);
+ok("inspect lift stays small", Pose.inspect(0.8, 1.6).lift < 0.15);
+const reloadPose = Pose.reload(1, 2);
+ok("reload dips at the middle", reloadPose.dip > 0.18 && reloadPose.roll > 0.4);
+ok("reload is neutral at both ends", Pose.reload(0, 2).dip === 0 && Math.abs(Pose.reload(2, 2).dip) < 1e-6);
+ok("raise eases in and finishes", Pose.raise(0, 0.4).amount === 0 && Pose.raise(0.4, 0.4).amount === 1);
+ok("shotgun flash is the widest", Pose.flash("shotgun").scale > Pose.flash("smg").scale);
+ok("unknown classes fall back", Pose.flash("railgun").scale === Pose.FLASH.default.scale);
 
 // ---------------------------------------------------------------- report
 if (fails.length) {

@@ -58,8 +58,63 @@
       m.metallic = 0;
       m.roughness = roughness == null ? 0.9 : roughness;
       m.environmentIntensity = 0;
+      // Three interior lamps join hemi/sun/fill without dropping any of them.
+      m.maxSimultaneousLights = 7;
       return m;
     };
+
+    // Procedural surface detail: no external textures, works over file://, and
+    // it breaks up the flat plastic read of the blockout walls and desks.
+    const surface = (name, base, paint, u, v) => {
+      const S = 256;
+      const tex = new BABYLON.DynamicTexture(name, { width: S, height: S }, scene, false);
+      const ctx = tex.getContext();
+      ctx.fillStyle = base;
+      ctx.fillRect(0, 0, S, S);
+      paint(ctx, S);
+      tex.update(false);
+      tex.uScale = u || 1;
+      tex.vScale = v || 1;
+      tex.anisotropicFilteringLevel = 4;
+      return tex;
+    };
+    const wallTex = surface("ofWallTex", "#aab1b9", (ctx, S) => {
+      for (let i = 0; i < 1400; i++) {
+        ctx.fillStyle = rng() < 0.5 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.045)";
+        ctx.fillRect(rng() * S, rng() * S, 1.4, 1.4);
+      }
+      // Panel seams and a low horizontal reveal line.
+      ctx.fillStyle = "rgba(0,0,0,0.10)";
+      for (let x = 0; x < S; x += 64) ctx.fillRect(x, 0, 1.5, S);
+      ctx.fillStyle = "rgba(0,0,0,0.07)";
+      ctx.fillRect(0, 118, S, 2);
+    }, 2.6, 1.1);
+    const woodTex = surface("ofWoodTex", "#6d4c31", (ctx, S) => {
+      for (let i = 0; i < 70; i++) {
+        const y = (i / 70) * S;
+        ctx.strokeStyle = i % 3 ? "rgba(35,20,10,0.20)" : "rgba(255,220,170,0.08)";
+        ctx.beginPath();
+        for (let x = 0; x <= S; x += 8) {
+          const yy = y + Math.sin(x * 0.07 + i) * 2.4 + Math.sin(x * 0.19 + i * 2) * 0.8;
+          if (x === 0) ctx.moveTo(x, yy); else ctx.lineTo(x, yy);
+        }
+        ctx.stroke();
+      }
+    }, 1, 2);
+    const tileTex = surface("ofTileTex", "#7d848c", (ctx, S) => {
+      ctx.strokeStyle = "rgba(20,24,30,0.28)";
+      ctx.lineWidth = 2;
+      for (let x = 0; x <= S; x += 64) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, S); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(0, x); ctx.lineTo(S, x); ctx.stroke();
+      }
+    }, 4, 4);
+    const metalTex = surface("ofMetalTex", "#8e969e", (ctx, S) => {
+      for (let y = 0; y < S; y += 2) {
+        ctx.fillStyle = rng() < 0.5 ? "rgba(255,255,255,0.035)" : "rgba(0,0,0,0.045)";
+        ctx.fillRect(0, y, S, 1);
+      }
+    }, 2, 1);
 
     const glow = (name, hex) => {
       const m = new BABYLON.StandardMaterial(name, scene);
@@ -101,9 +156,11 @@
     const MAT = {
       carpet,
       tile: pbr("ofTile", "#8d949c", 0.86),
-      wall: pbr("ofWall", "#d2d7dc", 0.94),
-      wallDark: pbr("ofWallDark", "#a9b1ba", 0.9),
-      panel: pbr("ofPanel", "#c4cbd3", 0.92),
+      // Not paper-white: a grey-blue office palette keeps the bloom and the
+      // ceiling lights from blowing the room out into a cartoon.
+      wall: pbr("ofWall", "#aab1b9", 0.94),
+      wallDark: pbr("ofWallDark", "#7f8891", 0.9),
+      panel: pbr("ofPanel", "#979fa8", 0.92),
       trim: pbr("ofTrim", "#8d6bff", 0.5),
       metal: pbr("ofMetal", "#8e969e", 0.42),
       dark: pbr("ofDark", "#343943", 0.5),
@@ -119,6 +176,20 @@
       led: glow("ofLed", "#6ef2a8"),
       exit: glow("ofExit", "#ff6a5a"),
     };
+    // Keep the base colour in the texture and let the albedo stay white, or
+    // the two multiply and the walls darken twice.
+    for (const key of ["wall", "wallDark", "panel"]) {
+      MAT[key].albedoTexture = wallTex;
+      MAT[key].albedoColor = BABYLON.Color3.White();
+    }
+    for (const key of ["wood", "desk"]) {
+      MAT[key].albedoTexture = woodTex;
+      MAT[key].albedoColor = BABYLON.Color3.White();
+    }
+    MAT.tile.albedoTexture = tileTex;
+    MAT.tile.albedoColor = BABYLON.Color3.White();
+    MAT.metal.albedoTexture = metalTex;
+    MAT.metal.albedoColor = BABYLON.Color3.White();
 
     // ---- helpers ----------------------------------------------------------
     // y is the BOTTOM of the box, like the blockout arena.
@@ -606,6 +677,18 @@
       const cz = (room.z0 + room.z1) / 2;
       box("roomlight." + room.id, 1.6, 0.08, 0.7, cx, 3.24, cz, MAT.glow, false);
       box("exit." + room.id, 0.36, 0.16, 0.03, cx, 0.0, room.z1 - 0.16, MAT.exit, false);
+    }
+
+    // ---- interior lighting --------------------------------------------------
+    // Real warm pools down the corridor instead of one flat daylight wash.
+    // The glow panels above are the visual fixture; these are the light itself.
+    for (const z of [-13, 0, 13]) {
+      const lamp = new BABYLON.PointLight("ofLamp" + z, new BABYLON.Vector3(0, 3.05, z), scene);
+      lamp.diffuse = new BABYLON.Color3(1, 0.83, 0.64);
+      lamp.specular = new BABYLON.Color3(1, 0.88, 0.74);
+      lamp.intensity = 16;
+      lamp.range = 13;
+      lamp.radius = 0.9;
     }
 
     // ---- destruction ------------------------------------------------------

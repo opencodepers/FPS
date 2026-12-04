@@ -99,6 +99,16 @@
 
     const p = () => PROFILES[name];
 
+    // Render against the display's real pixels, capped at 1.5x CSS. Ignoring
+    // devicePixelRatio entirely made a 125-150% Windows display look soft, and
+    // letting dynamic resolution go past native made it look pixelated now that
+    // the post chain (and its FXAA/sharpen) is opt-in.
+    const dpr = Math.min(1.5, Math.max(1, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1));
+    function applyScale() {
+      const logical = Math.min(1, scale);
+      try { engine.setHardwareScalingLevel(logical / dpr); } catch (err) { /* engine gone */ }
+    }
+
     function warn(what, err) {
       if (window.console) console.warn("quality: " + what + " unavailable", err && err.message);
     }
@@ -224,9 +234,21 @@
 
     function buildPost() {
       const q = Object.assign({}, p(), overrides);
+      // ?post=0 is the escape hatch for a machine where the chain cannot run.
+      // The chain itself is on by default: the black screen was the sharpen
+      // pass, not the pipeline.
+      if (typeof location !== "undefined" && /[?&]post=0/.test(location.search)) return;
       if (!BABYLON.DefaultRenderingPipeline) return;
       try {
-        pipeline = new BABYLON.DefaultRenderingPipeline("quality", true, scene, cameras);
+        // HDR render targets come back black on some Chrome/ANGLE builds (the
+        // Namaqualand demo failed the same way). Keep the same grade and bloom
+        // in LDR: the canvas is the only thing that has to survive.
+        pipeline = new BABYLON.DefaultRenderingPipeline("quality", false, scene, cameras);
+        pipeline.hdr = false;
+        // ANGLE can leave a multisampled post target incomplete (the GL log
+        // says "Attachment has zero size"), which blacks the whole canvas.
+        // One sample is enough because FXAA still runs.
+        pipeline.samples = 1;
         pipeline.bloomEnabled = true;
         pipeline.bloomThreshold = q.bloom.threshold;
         pipeline.bloomWeight = q.bloom.weight;
@@ -240,10 +262,10 @@
           pipeline.chromaticAberration.aberrationAmount = q.chromatic;
           pipeline.chromaticAberration.radialIntensity = 1;
         }
-        if (q.sharpen > 0) {
-          pipeline.sharpenEnabled = true;
-          pipeline.sharpen.colorAmount = q.sharpen;
-        }
+        // Sharpen is deliberately off: its pass leaves the post target
+        // incomplete on this Babylon/ANGLE stack (zero-size attachment,
+        // sampler mismatch), which blacks the whole canvas. FXAA covers edges.
+        pipeline.sharpenEnabled = false;
         if (q.grain > 0 && pipeline.grain) {
           pipeline.grainEnabled = true;
           pipeline.grain.intensity = q.grain;
@@ -385,7 +407,7 @@
       applyShadows();
       applyEnv();
       scale = Math.max(p().minScale, Math.min(p().maxScale, p().scale));
-      try { engine.setHardwareScalingLevel(scale); } catch (err) { /* engine gone */ }
+      applyScale();
       return name;
     }
 
@@ -421,10 +443,10 @@
       // Pixels are the cheapest thing to give back, so try that first.
       if (fps < 46 && scale < q.maxScale) {
         scale = Math.min(q.maxScale, scale + 0.06);
-        try { engine.setHardwareScalingLevel(scale); } catch (err) { /* gone */ }
+        applyScale();
       } else if (fps > 58 && scale > q.minScale) {
         scale = Math.max(q.minScale, scale - 0.03);
-        try { engine.setHardwareScalingLevel(scale); } catch (err) { /* gone */ }
+        applyScale();
       }
       // Consistent frame pacing matters more than the average: three bad
       // seconds in a row and an effect goes.

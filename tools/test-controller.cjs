@@ -87,6 +87,17 @@ global.URL = { createObjectURL: () => "blob:x", revokeObjectURL() {} };
   sim({}, 0.6);
   check("lands cleanly", P.grounded && Math.abs(P.pos.y) < 0.02, "y=" + P.pos.y.toFixed(3));
 
+  // A jump from a slide keeps the crouch legs for the takeoff.
+  player.reset();
+  sim({ forward: 1, sprint: true }, 1.0);
+  sim({ forward: 1, sprint: true, slide: true }, 0.2);
+  check("slide engages at sprint speed", P.slide > 0, "slide=" + P.slide.toFixed(2));
+  player.update(1 / 60, { forward: 1, sprint: true, jump: true });
+  check("slide-jump starts crouched", P.justJumped && P.slideJump > 0.2, "timer=" + P.slideJump.toFixed(2));
+  animator.update(1 / 60, P.speed, P.grounded, P.justLanded, P.climb, false, false, P.slideAmt, false, P.slideJump);
+  check("crouch legs drive the takeoff", !!animator.lower.crouch && animator.lower.crouch.weight > 0.8,
+    "crouch w=" + (animator.lower.crouch ? animator.lower.crouch.weight.toFixed(2) : "none"));
+
   player.reset(); P.pos.set(9, 0, 16); player.camYaw = -Math.PI / 2;
   sim({ forward: 1, sprint: true }, 2.6);
   check("wall blocks player", P.pos.x > 21.9 && P.pos.x < 22.2, "x=" + P.pos.x.toFixed(2));

@@ -5,5 +5,8 @@ shots/
 .env.*
 *.blend1
 
+# Mixamo round-trip staging: generated uploads and downloaded FBX
+assets/mixamo/
+
 # Supabase CLI scratch state
 supabase/.temp/

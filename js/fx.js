@@ -21,6 +21,7 @@ precision highp float;
 varying vec2 vUV;
 uniform float uLife;
 uniform float uSeed;
+uniform vec3 uTint;
 void main(void) {
   vec2 p = vUV * 2.0 - 1.0;
   float r = length(p);
@@ -29,7 +30,7 @@ void main(void) {
   float core = smoothstep(0.62, 0.0, r);
   float halo = smoothstep(1.0, 0.1, r) * 0.4;
   float a = (core * (0.55 + 1.1 * spikes) + halo) * uLife;
-  vec3 col = mix(vec3(1.0, 0.48, 0.12), vec3(1.0, 0.97, 0.86), core);
+  vec3 col = mix(vec3(1.0, 0.48, 0.12), vec3(1.0, 0.97, 0.86), core) * uTint;
   gl_FragColor = vec4(col * (1.0 + 1.3 * core), a);
 }`;
 
@@ -369,19 +370,19 @@ void main(void) {
 
     // ---- ambient motes ----------------------------------------------------
     // Slow specks across the arena: cheap, and the scene stops looking vacuumed.
-    const motes = new BABYLON.ParticleSystem("fxMotes", 160, scene);
+    const motes = new BABYLON.ParticleSystem("fxMotes", 260, scene);
     motes.particleTexture = softTexture(scene);
     motes.emitter = new BABYLON.Vector3(0, 3, 0);
     motes.minEmitBox = new BABYLON.Vector3(-22, -3, -22);
     motes.maxEmitBox = new BABYLON.Vector3(22, 9, 22);
-    motes.color1 = new BABYLON.Color4(1, 0.96, 0.86, 0.2);
-    motes.color2 = new BABYLON.Color4(0.8, 0.76, 0.95, 0.14);
+    motes.color1 = new BABYLON.Color4(1, 0.96, 0.86, 0.44);
+    motes.color2 = new BABYLON.Color4(0.8, 0.76, 0.95, 0.32);
     motes.colorDead = new BABYLON.Color4(0.7, 0.66, 0.85, 0);
-    motes.minSize = 0.025;
-    motes.maxSize = 0.07;
+    motes.minSize = 0.05;
+    motes.maxSize = 0.15;
     motes.minLifeTime = 6;
     motes.maxLifeTime = 12;
-    motes.emitRate = 10;
+    motes.emitRate = 22;
     motes.blendMode = BABYLON.ParticleSystem.BLENDMODE_STANDARD;
     motes.gravity = new BABYLON.Vector3(0.1, -0.02, 0.06);
     motes.updateSpeed = 1 / 30;
@@ -533,15 +534,23 @@ void main(void) {
     const FLASH_DUR = 0.055;
     const TRACER_DUR = 0.065;
     let flashLife = 0;
+    let flashMax = FLASH_DUR;
+    let flashScale = 0.5;
     let tracerLife = 0;
 
-    function muzzleFlash(pos, seed) {
+    // `profile` comes from js/weapon-pose.js: each weapon class gets its own
+    // flash size, length and tint instead of one rifle star for everything.
+    function muzzleFlash(pos, seed, profile) {
+      const def = profile || {};
+      flashScale = def.scale == null ? 0.5 : def.scale;
+      flashMax = FLASH_DUR * (def.life == null ? 1 : def.life);
       flash.position.copyFrom(pos);
-      flash.scaling.setAll(0.5);
+      flash.scaling.setAll(flashScale);
       flash.setEnabled(true);
       flashMat.setFloat("uSeed", seed % 6.283);
       flashMat.setFloat("uLife", 1);
-      flashLife = FLASH_DUR;
+      flashMat.setColor3("uTint", def.tint ? BABYLON.Color3.FromHexString(def.tint) : BABYLON.Color3.White());
+      flashLife = flashMax;
     }
 
     function shotTracer(from, to) {
@@ -637,9 +646,9 @@ void main(void) {
       } else if (blastLight.intensity !== 0) blastLight.intensity = 0;
       if (flashLife > 0) {
         flashLife -= dt;
-        const k = Math.max(flashLife / FLASH_DUR, 0);
+        const k = Math.max(flashLife / flashMax, 0);
         flashMat.setFloat("uLife", k * k);
-        flash.scaling.setAll(0.5 + 0.6 * (1 - k));
+        flash.scaling.setAll(flashScale * (0.9 + 0.9 * (1 - k)));
         if (flashLife <= 0) flash.setEnabled(false);
       }
       if (tracerLife > 0) {
