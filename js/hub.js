@@ -281,14 +281,14 @@
     function keybindRows() {
       if (!keys) return '<p class="hub-empty">NO KEYBIND DATA</p>';
       const map = keys.get();
-      const note = '<p class="hub-note">CLICK REBIND, THEN PRESS A KEY OR A MOUSE BUTTON. ESC CANCELS, CTRL+Z TAKES BACK A RECENT CHANGE.</p>';
+      const note = '<p class="hub-note">Click rebind, then press a key or mouse button. Esc cancels, Ctrl+Z takes back a recent change.</p>';
       let group = "";
       return note + keys.actions().map((a) => {
         let head = "";
         if (a.group !== group) { group = a.group; head = '<h4 class="set-sub">' + group + "</h4>"; }
         const code = map[a.id];
         const active = binding === a.id;
-        return head + '<div class="set-row"><b>' + esc(a.label) + '</b><span class="set-code' + (code ? "" : " off") + '">' +
+        return head + '<div class="set-row"><b>' + sc(esc(a.label)) + '</b><span class="set-code' + (code ? "" : " off") + '">' +
           (active ? "PRESS A KEY" : esc(keys.label(code))) +
           '</span><button class="set-toggle' + (active ? " on" : "") + '" data-bind="' + a.id + '">' + (active ? "..." : "REBIND") + "</button></div>";
       }).join("");
@@ -374,20 +374,24 @@
       return Math.round(v * 100) + "%";
     }
 
+    // Labels are authored in caps; show them in sentence case, keeping acronyms.
+    const sc = (t) => { const l = t.toLowerCase().replace(/^./, (m) => m.toUpperCase()); return l.replace(/\b(hud|ads|fov|hp|rt|lt|lb|rb)\b/gi, (m) => m.toUpperCase()); };
+    const fill = (r, v) => { const p = ((v - r[0]) / ((r[1] - r[0]) || 1)) * 100; return Math.max(0, Math.min(100, p)).toFixed(1) + "%"; };
+
     function settingsView() {
       if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
       const s = settings.get();
       const toggle = (key, label) =>
-        '<div class="set-row"><b>' + label + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
+        '<div class="set-row"><b>' + sc(label) + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
       const range = (key, label) => {
         const r = (settings.RANGES && settings.RANGES[key]) || [0, 1];
         const step = STEP[key] || 0.01;
-        return '<label class="set-row"><b>' + label + '</b><input type="range" data-range="' + key + '" min="' + r[0] + '" max="' + r[1] + '" step="' + step + '" value="' + s[key] + '"><em>' + fmt(key, s[key]) + "</em></label>";
+        return '<label class="set-row"><b>' + sc(label) + '</b><input type="range" data-range="' + key + '" min="' + r[0] + '" max="' + r[1] + '" step="' + step + '" value="' + s[key] + '" style="--p:' + fill(r, s[key]) + '"><em>' + fmt(key, s[key]) + "</em></label>";
       };
       const color = (key, label) =>
-        '<label class="set-row"><b>' + label + '</b><input type="color" class="set-color" data-color="' + key + '" value="' + s[key] + '"><em>' + s[key].toUpperCase() + "</em></label>";
+        '<label class="set-row"><b>' + sc(label) + '</b><input type="color" class="set-color" data-color="' + key + '" value="' + s[key] + '"><em>' + s[key].toUpperCase() + "</em></label>";
       const seg = (key, label, opts) =>
-        '<div class="set-row"><b>' + label + '</b><div class="set-seg">' + opts.map(([v, text]) =>
+        '<div class="set-row"><b>' + sc(label) + '</b><div class="set-seg">' + opts.map(([v, text]) =>
           '<button data-enum="' + key + '" data-value="' + v + '" class="' + (s[key] === v ? "is-on" : "") + '">' + text + "</button>").join("") + "</div></div>";
 
       const tabs = '<div class="set-tabs">' + SET_TABS.map(([id, label]) =>
@@ -397,7 +401,7 @@
         const quality = '<div class="set-seg">' + ["auto", "low", "balanced", "ultra"].map((q) =>
           '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '">' + q.toUpperCase() + "</button>").join("") + "</div>";
         return '<div class="set-group"><h3>GRAPHICS</h3>' +
-          '<div class="set-row"><b>QUALITY PRESET</b>' + quality + "</div>" +
+          '<div class="set-row"><b>Quality preset</b>' + quality + "</div>" +
           toggle("motionBlur", "MOTION BLUR") +
           toggle("shafts", "SUN SHAFTS") +
           toggle("heat", "HEAT HAZE") +
@@ -406,8 +410,9 @@
 
       function combatView() {
         const test = (kind, label) => '<button class="set-test" data-test-hit="' + kind + '">' + label + "</button>";
-        return '<p class="hub-note">ALL FEEDBACK IS PRESENTATION ONLY \u2014 IT NEVER CHANGES DAMAGE.</p>' +
+        return '<p class="hub-note">All feedback is presentation only. It never changes damage.</p>' +
           '<div class="set-group"><h3>HIT CONFIRMATION</h3>' +
+          '<div class="set-stage"><div class="hm-preview" id="hm-preview"></div><span>PREVIEW</span></div>' +
           toggle("hitmarkers", "HITMARKERS") +
           toggle("hitHeadMarker", "SEPARATE HEADSHOT MARKER") +
           toggle("hitElimMarker", "SEPARATE ELIMINATION MARKER") +
@@ -419,7 +424,6 @@
           color("hitColor", "NORMAL HIT COLOUR") +
           color("hitCritColor", "CRITICAL HIT COLOUR") +
           color("hitShieldColor", "SHIELD HIT COLOUR") +
-          '<div class="set-stage"><div class="hm-preview" id="hm-preview"></div><span>PREVIEW</span></div>' +
           '<div class="set-actions">' + test("normal", "TEST HIT") + test("crit", "TEST HEADSHOT") +
           test("shield", "TEST SHIELD") + test("elim", "TEST ELIMINATION") + "</div></div>" +
 
@@ -443,13 +447,14 @@
           range("lowHealthAt", "WARNING AT") +
           toggle("multikill", "MULTI-KILL ANNOUNCEMENTS") +
           toggle("killfeed", "KILL FEED") +
-          '<label class="set-row"><b>ELIMINATION TEXT</b><input type="text" class="set-text" data-text="eliminationText" maxlength="16" value="' + esc(s.eliminationText) + '"></label>' +
+          '<label class="set-row"><b>Elimination text</b><input type="text" class="set-text" data-text="eliminationText" maxlength="16" value="' + esc(s.eliminationText) + '"></label>' +
           "</div>";
       }
 
       function crosshairView() {
-        return '<p class="hub-note">THE RETICLE UPDATES LIVE. SPREAD STILL FOLLOWS THE WEAPON.</p>' +
+        return '<p class="hub-note">The reticle updates live. Spread still follows the weapon.</p>' +
           '<div class="set-group"><h3>CROSSHAIR</h3>' +
+          '<div class="set-stage"><div id="cx-preview" class="cx-root"></div><span>PREVIEW</span></div>' +
           toggle("crosshair", "SHOW CROSSHAIR") +
           seg("cxShape", "SHAPE", [["cross", "CROSS"], ["dot", "DOT"], ["ring", "RING"], ["burst", "BURST"]] ) +
           color("cxColor", "COLOUR") +
@@ -459,7 +464,6 @@
           range("cxThickness", "BAR THICKNESS") +
           range("cxGap", "CENTER GAP") +
           range("cxOutline", "OUTLINE") +
-          '<div class="set-stage"><div id="cx-preview" class="cx-root"></div><span>PREVIEW</span></div>' +
           toggle("cxDynamic", "DYNAMIC SPREAD") +
           range("cxSpread", "SPREAD SCALE") +
           "</div>" +
@@ -475,7 +479,7 @@
           range("hudScale", "HUD SCALE") +
           toggle("minimap", "MINIMAP") +
           "</div>" +
-          '<p class="hub-note">HUD SCALE AND OPACITY APPLY TO THE MATCH HUD; THE MENU ALWAYS STAYS LEGIBLE.</p>';
+          '<p class="hub-note">HUD scale and opacity apply to the match HUD. The menu always stays legible.</p>';
       }
 
       function audioView() {
@@ -523,10 +527,10 @@
         '<button class="hub-chip" data-profile-save="' + p.index + '">SAVE</button>' +
         '<button class="hub-chip" data-profile-load="' + p.index + '"' + (p.saved ? "" : " disabled") + '>LOAD</button>' +
         '<span class="hub-note">' + (p.saved ? "SAVED" : "EMPTY") + "</span></div>").join("");
-      return '<p class="hub-note">SAVED ON THIS DEVICE. EVERYTHING APPLIES IMMEDIATELY.</p>' +
-        tabs + page +
+      return '<p class="hub-note">Saved on this device. Everything applies immediately.</p>' +
+        '<div class="set-shell">' + tabs + '<div class="set-page">' + page +
         '<div class="set-group"><h3>SETTINGS PROFILES</h3>' + profs + "</div>" +
-        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>';
+        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button></div></div>';
     }
 
     // The crosshair preview mirrors the live reticle; paint it after every
@@ -744,6 +748,7 @@
         settings.set(r.dataset.range, Number(r.value));
         const out = r.parentElement && r.parentElement.querySelector("em");
         if (out) out.textContent = fmt(r.dataset.range, Number(r.value));
+        r.style.setProperty("--p", fill([Number(r.min), Number(r.max)], Number(r.value)));
         const cx = body.querySelector("#cx-preview");
         if (cx && window.__crosshair) window.__crosshair.preview(cx);
       }
