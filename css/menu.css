@@ -81,6 +81,9 @@ body:not(.sp-playing) #status{display:none!important}
 
 /* Lobby server list: open rooms only, one row per server. */
 .sp-rooms{display:grid;gap:4px;margin:8px 0 10px;max-height:118px;overflow:auto}
+/* The class display rule outranks [hidden]; without this an empty room list
+   still reserves its block. */
+.sp-rooms[hidden]{display:none}
 .sp-room{display:flex;align-items:center;justify-content:space-between;gap:8px;width:100%;
   padding:7px 9px;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
   color:inherit;font:inherit;cursor:pointer;text-align:left}

@@ -237,7 +237,7 @@
   // ---------------------------------------------------------------- asset
   // The rifle is baked into this GLB as a child of DEF-hand.R (Blender:
   // tools/blender/fit_rifle.py), so there is no runtime gun placement any more.
-  const LOCAL_URL = "game-ready/character_rifle.glb?v=13";
+  const LOCAL_URL = "game-ready/character_rifle.glb?v=14";
   const GUN_URL = "game-ready/pirate_rifle.glb?v=1";
   function embeddedBlobUrl() {
     const b64 = window.QUATERNIUS_GLB_BASE64;
@@ -660,8 +660,10 @@
           span: (arena.bounds && arena.bounds.size) || 46,
         })
       : null;
+    // Same names the loading brief prints, so the minimap never disagrees.
+    const MAP_LABEL = { office: "THE OFFICE", island: "ISLAND RESORT", arena: "TEST ARENA" };
     const zoneEl = document.getElementById("minimap-zone");
-    if (zoneEl) zoneEl.textContent = String(mapName || "arena").toUpperCase();
+    if (zoneEl) zoneEl.textContent = MAP_LABEL[mapName] || String(mapName || "arena").toUpperCase();
 
     // Carry and fling: hold R on a prop, release to throw it.
     grab = window.createGrab

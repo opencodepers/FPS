@@ -357,6 +357,20 @@ body.hub-open { overflow: hidden; }
 /* The preview holds one sample marker: no pop, no fade to nothing. */
 .hm-preview .hm.is-held { animation: none; opacity: 1; }
 
+/* Guide tab: the settings plates, carrying prose and the live key map. */
+.guide { display: grid; gap: 14px; max-width: 780px; }
+.guide .set-group { margin: 0; padding-bottom: 12px; }
+.guide .set-row { align-items: flex-start; }
+.guide .set-row b { flex: 0 0 168px; }
+.guide .set-row span { color: var(--mute); font: 600 13px/1.55 var(--body); letter-spacing: 0; }
+.guide-keys { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 2px 20px; margin: 6px 0 4px; padding: 0; list-style: none; }
+.guide-key { display: flex; align-items: baseline; justify-content: space-between; gap: 10px;
+  padding: 5px 0; border-bottom: 1px solid rgba(74, 58, 120, .35);
+  color: var(--petal); font: 600 12px/1.4 var(--body); letter-spacing: 0; }
+.guide-key kbd { color: var(--sun); font: 800 11px/1 var(--body); letter-spacing: .08em; }
+.guide-note { margin: 10px 0 0; color: var(--mute); font: 600 12px/1.5 var(--body); letter-spacing: 0; }
+
 @media (max-width: 720px) {
   .set-shell { grid-template-columns: 1fr; }
   .set-tabs { position: static; grid-auto-flow: column; overflow-x: auto; }
@@ -487,7 +501,9 @@ body.hub-open { overflow: hidden; }
   text-align: center;
   pointer-events: none;
 }
-.sp-overlay[hidden] { display: none; }
+/* The per-overlay rules set display with an id selector, which outranks
+   [hidden]; without !important a finished match never leaves the screen. */
+.sp-overlay[hidden] { display: none !important; }
 
 #match-intro {
   left: 50%;

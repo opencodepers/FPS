@@ -117,6 +117,16 @@
       return best;
     }
 
+    // Ramps carry a single normal; terrain height fields (the island) do not,
+    // so their tilt comes from a central difference over a short step.
+    function slopeNormal(s, x, z) {
+      if (s.normal) return s.normal;
+      const e = 0.25;
+      const dx = (s.height(x + e, z) - s.height(x - e, z)) / (2 * e);
+      const dz = (s.height(x, z + e) - s.height(x, z - e)) / (2 * e);
+      return new B.Vector3(-dx, 1, -dz).normalize();
+    }
+
     // Surface under a point with its normal: a flat box top or a slope plane.
     function surfaceAt(x, y, z, maxDrop) {
       let best = null;
@@ -130,7 +140,10 @@
         if (!s.contains(x, z)) continue;
         const h = s.height(x, z);
         if (h > y + 1e-3 || h < y - maxDrop) continue;
-        if (best == null || h > best.y) best = { y: h, nx: s.normal.x, ny: s.normal.y, nz: s.normal.z, slope: s };
+        if (best == null || h > best.y) {
+          const n = slopeNormal(s, x, z);
+          best = { y: h, nx: n.x, ny: n.y, nz: n.z, slope: s };
+        }
       }
       return best;
     }

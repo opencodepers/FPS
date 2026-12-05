@@ -19,7 +19,6 @@
   const FOV_KICK = 0.012;      // momentary zoom-out per shot, on top of the aim fov
   const BLOOM_SHOT = 5.5;      // crosshair spread added per shot, in pixels
   const MARK_MAX = 20;
-  const HITMARK_TIME = 110;
   // Every rifle part in the baked GLB; also keeps the gun out of its own ray.
   const RIFLE_RE = /Body\.002|Barrel|Scope|Metal Parts|Rivets|Straps/i;
 
@@ -63,7 +62,6 @@
     const engine = scene.getEngine();
     const ammoEl = document.getElementById("ammo");
     const crossEl = document.getElementById("crosshair");
-    const hitEl = document.getElementById("hitmark");
     const reloadEl = document.getElementById("reload");
     const reloadFill = document.getElementById("reload-fill");
     const toastEl = document.getElementById("toast");
@@ -251,7 +249,6 @@
     let raiseT = 0;
     let raiseDur = 0;
     let pendingReload = 0;
-    let hitTimer = 0;
     let toastTimer = 0;
     const shakeOff = new BABYLON.Vector3();
 
@@ -763,15 +760,8 @@
     function markHit(kill, head, shield) {
       // The feedback module owns the marker; the old node stays as a fallback
       // for a page where that script failed to load.
-      if (window.__combat) {
-        window.__combat.hit({ kill: !!kill, head: !!head, shield: !!shield });
-        return;
-      }
-      if (!hitEl) return;
-      hitEl.classList.toggle("head", !!head);
-      hitEl.classList.toggle("kill", !!kill);
-      hitEl.classList.add("on");
-      hitTimer = HITMARK_TIME / 1000;
+      // js/combat.js owns the markers; this module only reports the hit.
+      if (window.__combat) window.__combat.hit({ kill: !!kill, head: !!head, shield: !!shield });
     }
 
     function markShieldBreak() {
@@ -1125,10 +1115,6 @@
       else bloom = 0;
       if (crossEl) crossEl.style.setProperty("--bloom", bloom.toFixed(2) + "px");
 
-      if (hitTimer > 0) {
-        hitTimer -= dt;
-        if (hitTimer <= 0 && hitEl) hitEl.classList.remove("on");
-      }
       if (toastTimer > 0) {
         toastTimer -= dt;
         if (toastTimer <= 0 && toastEl) toastEl.classList.remove("on");
@@ -1159,7 +1145,6 @@
       for (const g of nades) { g.live = false; g.mesh.setEnabled(false); }
       setRifleVisible(true);
       if (reloadEl) reloadEl.classList.remove("on");
-      if (hitEl) hitEl.classList.remove("kill", "head");
       paintAmmo();
     }
 
@@ -1172,8 +1157,9 @@
       queueFire: () => { fireQueued = true; },
       selectSlot: (i) => switchSlot(Number(i) || 0),
       cycleGrenadePayload, useAbility, queueShard, inspect: startInspect,
+      // Read-only snapshot; the battle HUD calls it from hit and death paths.
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
-        identity: identityOf(slot), spray, sprintFor: +sprintFor.toFixed(2), reloadTactical: ammo > 0 && def.reload > 0,
+        identity: identityOf(slot), spray, sprintFor: +sprintFor.toFixed(2), reloadTactical: ammo > 0 && SLOT_DEFS[slot].reload > 0,
         inspect: inspectT > 0, inspectLeft: +inspectT.toFixed(2),
         muzzle: [+muzzle().x.toFixed(2), +muzzle().y.toFixed(2), +muzzle().z.toFixed(2)], hasMuzzle: !!hand, fx: !!fx, sparks: activeSparks() }),
     };

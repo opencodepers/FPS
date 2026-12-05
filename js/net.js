@@ -11,7 +11,7 @@
   "use strict";
   const S = window.Shards;
   const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
-  const CHARACTER = "game-ready/character_rifle.glb?v=13";
+  const CHARACTER = "game-ready/character_rifle.glb?v=14";
   const SEND_EVERY = 0.066;    // 15 Hz
   const SMOOTH = 14;           // easing toward the last broadcast
   const MOVING = 0.035;        // metres per frame before the run clip is used
@@ -22,6 +22,7 @@
     remoteOf: () => null,
     sendHit() {},
     join() {},
+    setName() {},
     leave() {},
     list: () => [],
     state: () => ({ connected: false, room: null, online: 0, transport: null }),
@@ -33,6 +34,11 @@
   }
 
   const clean = (room) => String(room || "").toLowerCase().replace(/[^a-z0-9-]/g, "").slice(0, 12);
+
+  // Presence uses the operator name set in the lobby, when there is one.
+  const storedName = () => {
+    try { return localStorage.getItem("shatter.name") || ""; } catch (e) { return ""; }
+  };
 
   // Stable per session: teams must not flip when somebody else joins.
   function newId() {
@@ -57,7 +63,7 @@
 
     const client = lib.createClient(cfg.url, cfg.anonKey, { realtime: { params: { eventsPerSecond: 30 } } });
     const myId = newId();
-    const myName = (param("name") || "OPERATOR").slice(0, 14);
+    let myName = (param("name") || storedName() || "OPERATOR").slice(0, 14);
     let myTeam = teamOf(myId);
     const el = document.getElementById("mp-status");
     const remotes = new Map();
@@ -488,9 +494,19 @@
     connectLobby();
     if (room) join(room);
 
+    // The lobby rename pushes the new name into presence immediately.
+    function setName(next) {
+      const clean = String(next || "").replace(/\s+/g, " ").trim().slice(0, 14);
+      if (!clean) return;
+      myName = clean;
+      if (lobby) lobby.track({ room: room || "", name: myName });
+      if (channel) channel.track({ name: myName, joinedAt: Date.now(), rounds });
+    }
+
     return {
       update,
       join,
+      setName,
       leave,
       list,
       remoteOf,

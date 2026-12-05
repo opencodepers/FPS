@@ -46,6 +46,7 @@
         '<button data-tab="ranked">RANKED</button>' +
         '<button data-tab="social">SOCIAL</button>' +
         '<button data-tab="modes">MODES</button>' +
+        '<button data-tab="guide">GUIDE</button>' +
         '<button data-tab="settings">SETTINGS</button>' +
         "</nav><section id=\"hub-body\"></section></div>";
       document.body.appendChild(root);
@@ -389,6 +390,57 @@
     const sc = (t) => { const l = t.toLowerCase().replace(/^./, (m) => m.toUpperCase()); return l.replace(/\b(hud|ads|fov|hp|rt|lt|lb|rb)\b/gi, (m) => m.toUpperCase()); };
     const fill = (r, v) => { const p = ((v - r[0]) / ((r[1] - r[0]) || 1)) * 100; return Math.max(0, Math.min(100, p)).toFixed(1) + "%"; };
 
+    // Plain-language guide: what a series asks of you, the moves the control
+    // list cannot explain, and what each settings row actually changes.
+    function guideView() {
+      let target = 10;
+      if (window.__battle && window.__battle.state) {
+        try { const st = window.__battle.state(); if (st && st.target) target = st.target; } catch (e) { /* lobby */ }
+      }
+      const row = (label, text) =>
+        '<div class="set-row"><b>' + esc(label) + '</b><span>' + esc(text) + "</span></div>";
+      const keyGroups = () => {
+        if (!keys) return "";
+        const map = keys.get();
+        const groups = [];
+        for (const a of keys.actions()) {
+          let g = groups.find((x) => x.name === a.group);
+          if (!g) groups.push((g = { name: a.group, list: [] }));
+          g.list.push(a);
+        }
+        return groups.map((g) =>
+          '<h4 class="set-sub">' + esc(sc(g.name)) + '</h4><ul class="guide-keys">' +
+          g.list.map((a) => '<li class="guide-key"><span>' + esc(sc(a.label)) + "</span><kbd>" +
+            esc(keys.label(map[a.id] || a.def)) + "</kbd></li>").join("") + "</ul>").join("");
+      };
+      return '<p class="hub-note">Read from the live build: the round target, your current keybinds and the settings this panel writes to.</p>' +
+        '<div class="guide">' +
+          '<div class="set-group"><h3>HOW A SERIES WORKS</h3>' +
+            row("Rounds", "First to " + target + " shatters takes the round. Take the majority of rounds to take the series.") +
+            row("Shields", "Shields break before health, and a shattered shield is what opens a finisher.") +
+            row("Going down", "A downed player is revived when a teammate stands within 3 m for 2.2 s. Otherwise you redeploy on a timer.") +
+          "</div>" +
+          '<div class="set-group"><h3>MOVEMENT</h3>' +
+            row("Slide", "Sprint above 4.6 m/s and press Slide. It keeps your momentum for 0.9 s, can be steered, and jumping out of it gives a crouched takeoff.") +
+            row("Carry", "Hold R while looking at a prop to pick it up; release to drop or fling. That one is fixed, not remappable.") +
+            row("Aim", "Raise the weapon before firing on the move: the aim clip is what keeps the rifle pointed where the reticle is.") +
+          "</div>" +
+          '<div class="set-group"><h3>SETTINGS, DECODED</h3>' +
+            row("Field of view", "Horizontal degrees. Higher sees more of the room and shrinks targets; lower is tighter.") +
+            row("Sharpness", "A 5-tap resolve pass stacked on the quality tier. RTX already resolves at 68% before it reaches the screen.") +
+            row("Quality preset", "Auto reads the machine. Ultra and RTX add shadows, reflections and volumetrics; WebGL exposes no native RT cores or frame generation.") +
+            row("Colourblind", "Daltonizes the frame: the difference a confusion matrix loses is pushed into channels you can still see.") +
+            row("Hitmarkers", "An X is a normal hit, the larger X a headshot, the ring a shield hit. The test buttons fire each one.") +
+            row("Dynamic spread", "Opens the reticle with movement and fire. Spread scale sets how far it opens; the ADS scale is separate.") +
+            row("Outline", "A dark edge around the reticle so it reads against bright walls.") +
+            row("HUD scale", "Scales and fades the match HUD only. The menu keeps its own size.") +
+          "</div>" +
+          '<div class="set-group"><h3>CONTROLS</h3>' + keyGroups() +
+            '<p class="guide-note">Rebind any of these in Settings, Controls.</p>' +
+          "</div>" +
+        "</div>";
+    }
+
     function settingsView() {
       if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
       const s = settings.get();
@@ -575,6 +627,7 @@
         : tab === "loadout" ? loadoutView()
         : tab === "ranked" ? rankedView()
         : tab === "social" ? socialView()
+        : tab === "guide" ? guideView()
         : tab === "settings" ? settingsView()
         : modesView();
       if (tab === "settings") {

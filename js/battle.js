@@ -104,7 +104,7 @@
     // Same GLB as the player and the remote operators: one container, cloned
     // per bot so each gets its own skeleton and animation groups while the
     // materials and textures stay shared.
-    const BOT_CHARACTER = "game-ready/character_rifle.glb?v=13";
+    const BOT_CHARACTER = "game-ready/character_rifle.glb?v=14";
     let botContainer = null;
     let botLoading = null;
     const botWaiters = [];

@@ -36,6 +36,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:var(--bg);color:var(--
   flex-direction:column;gap:12px;background:radial-gradient(70% 60% at 50% 45%,#251845,#12082b 75%);
   transition:opacity .5s}
 #dm-loading.is-gone{opacity:0;pointer-events:none}
+/* The id rule sets display, which outranks [hidden]: without this the faded
+   loader stays as an invisible full-screen layer. */
+#dm-loading[hidden]{display:none}
 .dm-load-title{font:italic 800 34px var(--display);letter-spacing:3px}
 .dm-bar{width:min(320px,70vw);height:4px;background:rgba(255,255,255,.12);overflow:hidden}
 .dm-bar i{display:block;height:100%;width:2%;background:var(--accent);

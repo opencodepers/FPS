@@ -18,6 +18,58 @@
   window.__spCore = "aegis";
   window.__spRoom = null;
 
+  // The loading brief used to be fixed copy: it said THE FRACTURE whichever map
+  // the URL asked for. Fill it from the map this build is loading, plus the mode
+  // and core actually in play.
+  const MAP_LABEL = { office: "THE OFFICE", island: "ISLAND RESORT", arena: "TEST ARENA" };
+  const setText = (id, text) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = text;
+  };
+  // One operator name for the lobby, the loading card, the party slot and the
+  // net presence. There is no account system, so it lives in localStorage.
+  const operatorName = () => {
+    try { return (localStorage.getItem("shatter.name") || "PLAYER ONE").slice(0, 14); } catch (e) { return "PLAYER ONE"; }
+  };
+  // The loading operator card and the lobby account were fixed copy too: they
+  // said PLAYER ONE / LEVEL 01 / RECRUIT after any amount of progress.
+  function paintIdentity() {
+    let line = null;
+    try { line = window.__progress && window.__progress.line ? window.__progress.line() : null; } catch (e) { /* storage off */ }
+    const level = line ? line.level : 1;
+    const title = String((line && line.title) || "Recruit").toUpperCase();
+    const name = operatorName();
+    setText("sp-account-name", name);
+    setText("sp-account-level", "LEVEL " + String(level).padStart(2, "0") + " · " + title);
+    setText("sp-party-name", name);
+    setText("sp-level-name", name);
+    setText("sp-level-num", String(level).padStart(2, "0"));
+    const avatar = document.querySelector("#sp-account .sp-avatar");
+    if (avatar) avatar.textContent = name.charAt(0).toUpperCase();
+    setText("ld-op-badge", String(level).padStart(3, "0"));
+    setText("ld-op-name", name);
+    setText("ld-op-level", title + " · LEVEL " + String(level).padStart(2, "0"));
+  }
+  function paintBrief() {
+    const set = setText;
+    const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
+    const map = window.__map || (MAP_LABEL[wanted] ? wanted : "office");
+    const label = MAP_LABEL[map] || MAP_LABEL.office;
+    set("ld-brief-title", label.replace(/\w\S*/g, (w) => w.charAt(0) + w.slice(1).toLowerCase()));
+    set("ld-map", label);
+    let modeId = window.__spModeId || "tdm";
+    try { modeId = localStorage.getItem("shatter.mode") || modeId; } catch (e) { /* storage off */ }
+    const mode = window.SP_MODES && window.SP_MODES[modeId];
+    set("ld-mode", mode ? mode.name : "TEAM DEATHMATCH");
+    const solo = !!(mode && (mode.id === "ffa" || mode.id === "br"));
+    set("ld-squad", solo ? "SOLO · BOTS FILL" : "3 V 3 · BOTS FILL");
+    set("sp-deploy-meta", (mode ? mode.name : "TEAM DEATHMATCH") + " · " + (solo ? "SOLO" : "3 V 3") + " · SHIELD CORES");
+    const core = window.Shards && window.Shards.CORES && window.Shards.CORES[window.__spCore] ? window.__spCore : "aegis";
+    set("ld-core", String(core).toUpperCase());
+  }
+  paintBrief();
+  paintIdentity();
+
   // ---- Server list ----------------------------------------------------------
   // Read from the relay itself (GET /rooms), which never lists a full room. The
   // rows are built with textContent, so a hostile room name is just text.
@@ -186,6 +238,18 @@
   });
   document.getElementById("sp-main-menu").addEventListener("click", showLobby);
 
+  // Rename: there is no account system, so the operator name is a local
+  // preference, shared with the loading card, party slot and net presence.
+  document.getElementById("sp-account")?.addEventListener("click", () => {
+    const next = window.prompt("OPERATOR NAME", operatorName());
+    if (next == null) return;
+    const clean = String(next).replace(/[^A-Za-z0-9 _-]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
+    if (!clean) return;
+    try { localStorage.setItem("shatter.name", clean); } catch (e) { /* storage off */ }
+    paintIdentity();
+    if (window.__net && window.__net.setName) window.__net.setName(clean);
+  });
+
   document.addEventListener("pointerlockchange", () => {
     if (!window.__spGameStarted) return;
     pause.hidden = document.pointerLockElement === canvas;
@@ -308,6 +372,8 @@
     if (stageEl) stageEl.textContent = "READY";
     percent.textContent = "100%";
     fill.style.width = "100%";
+    paintBrief();
+    paintIdentity();
     start.disabled = false;
     start.textContent = "PLAY!";
     const duel = document.getElementById("sp-duel");
@@ -316,6 +382,11 @@
       loading.classList.add("is-gone");
       setTimeout(() => { loading.hidden = true; }, 550);
       lobby.hidden = false;
+      // A map link (?map=island&deploy=1) deploys straight into that map instead
+      // of reloading into the lobby and asking for a second PLAY press.
+      if (/(?:^|[?&])deploy=1(?:&|$)/.test(location.search)) {
+        setTimeout(() => { if (!window.__spGameStarted) beginGame(); }, 400);
+      }
     }, 300);
   }
 
