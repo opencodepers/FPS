@@ -6,7 +6,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.loadout.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.loadout.v1") : "shatter.loadout.v1";
   const SLOTS = ["optic", "muzzle", "mag", "grip", "stock"];
   const SLOT_LABEL = { optic: "OPTIC", muzzle: "MUZZLE", mag: "MAGAZINE", grip: "GRIP", stock: "STOCK" };
 

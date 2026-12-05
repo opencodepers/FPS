@@ -5,7 +5,7 @@
 (() => {
   "use strict";
 
-  const RANK_KEY = "shatter.rank.v1";
+  const RANK_KEY = window.SPProfile ? window.SPProfile.key("shatter.rank.v1") : "shatter.rank.v1";
 
   function readRank() {
     try { return Number(localStorage.getItem(RANK_KEY) || 0) || 0; } catch (e) { return 0; }

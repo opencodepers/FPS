@@ -479,7 +479,7 @@
             rankNote = " \u00b7 " + (result.delta >= 0 ? "+" : "") + result.delta + " " + result.rank.label;
           } else if (window.rankedDelta) {
             try {
-              const key = "shatter.rank.v1";
+              const key = window.SPProfile ? window.SPProfile.key("shatter.rank.v1") : "shatter.rank.v1";
               const before = Number(localStorage.getItem(key) || 0) || 0;
               const delta = window.rankedDelta(team === TEAM_A, roundsWon[TEAM_A], roundsWon[TEAM_B]);
               const after = Math.max(0, before + delta);

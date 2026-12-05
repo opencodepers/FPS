@@ -263,10 +263,117 @@
 </style>
   <link rel="stylesheet" href="css/menu.css?v=8">
   <link rel="stylesheet" href="css/lobby.css?v=2">
+  <link rel="stylesheet" href="css/gate.css?v=2">
   <link rel="stylesheet" href="css/hub.css?v=14">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
+
+<div id="sp-gate" hidden>
+  <div class="g-bg" aria-hidden="true"><i class="g-glow"></i><i class="g-rays"></i><i class="g-grid"></i></div>
+  <header class="g-top">
+    <span class="g-brand"><i></i>SHATTER<b>SLING</b></span>
+    <span class="g-build">SEASON 01 <em>//</em> LOCAL PROFILE</span>
+  </header>
+
+  <main class="g-main">
+    <section class="g-hero">
+      <small class="g-eyebrow">SHIELD CORE ARENA</small>
+      <h1 class="g-wordmark"><span>SHATTER</span><span>SLING</span></h1>
+      <p class="g-tagline">BREAK THE SHIELD &middot; SLING THE SHARDS</p>
+      <ul class="g-points">
+        <li><b>01</b><span>Every profile keeps its own level, loadout and daily challenge.</span></li>
+        <li><b>02</b><span>Your name shows on the squad list, loading card and online rooms.</span></li>
+        <li><b>03</b><span>Guest play skips the password. You can make an account whenever you want one.</span></li>
+      </ul>
+    </section>
+
+    <section class="g-panel" id="g-panel" aria-labelledby="g-heading">
+      <button class="g-close" id="g-close" type="button" aria-label="Back to the game" hidden>&times;</button>
+      <div class="g-head">
+        <div class="g-tabs" role="tablist" aria-label="Account">
+          <button type="button" role="tab" aria-selected="true" aria-controls="g-form" data-tab="in" class="is-on">SIGN IN</button>
+          <button type="button" role="tab" aria-selected="false" aria-controls="g-form" data-tab="up">CREATE ACCOUNT</button>
+        </div>
+        <p id="g-heading">SIGN IN TO YOUR PROFILE</p>
+      </div>
+
+      <form id="g-form" novalidate>
+        <div class="g-profiles" id="g-profiles" hidden></div>
+        <p class="g-copy" id="g-guest-note" hidden>Your guest save moves to the new account.</p>
+
+        <label class="g-field" for="g-user"><span>USERNAME</span>
+          <input id="g-user" name="username" type="text" maxlength="14" autocomplete="username" spellcheck="false" autocapitalize="off" placeholder="YOUR NAME" required>
+        </label>
+        <p class="g-hint" id="g-user-hint" hidden>3&ndash;14 characters. Letters, numbers, spaces, - and _.</p>
+
+        <label class="g-field" for="g-pass"><span>PASSWORD</span>
+          <input id="g-pass" name="password" type="password" maxlength="64" autocomplete="current-password" placeholder="PASSWORD" required>
+          <button type="button" class="g-reveal" id="g-reveal" aria-label="Show password">SHOW</button>
+        </label>
+        <p class="g-hint" id="g-pass-hint" hidden>At least 6 characters. Saved as a hash, never in plain text.</p>
+
+        <label class="g-field" for="g-pass2" id="g-confirm" hidden><span>CONFIRM PASSWORD</span>
+          <input id="g-pass2" type="password" maxlength="64" autocomplete="new-password" placeholder="PASSWORD AGAIN">
+        </label>
+
+        <p class="g-error" id="g-error" role="alert"></p>
+
+        <button class="g-submit" id="g-submit" type="submit"><span id="g-submit-label">SIGN IN &amp; PLAY</span><i aria-hidden="true">&rarr;</i></button>
+        <button class="g-guest" id="g-guest" type="button"><b>PLAY AS GUEST</b><small>Temporary name, no password</small></button>
+        <p class="g-legal">Profiles and their saves stay in this browser. Nothing is sent anywhere.</p>
+      </form>
+
+      <div class="g-signed" id="g-signed" hidden>
+        <div class="g-who"><span class="g-avatar" id="g-avatar">N</span><div><small id="g-kind">PROFILE</small><b id="g-name">NOVA</b></div></div>
+
+        <label class="g-field" for="g-rename"><span>DISPLAY NAME</span>
+          <input id="g-rename" type="text" maxlength="14" autocomplete="off" spellcheck="false">
+        </label>
+        <p class="g-error" id="g-signed-error" role="alert"></p>
+        <button class="g-submit g-submit-sm" id="g-save-name" type="button"><span>SAVE NAME</span><i aria-hidden="true">&rarr;</i></button>
+
+        <div class="g-section">
+          <div class="g-row" id="g-user-row"><span>USERNAME</span><b id="g-username">&mdash;</b></div>
+          <div class="g-row"><span>MEMBER SINCE</span><b id="g-since">&mdash;</b></div>
+          <div class="g-row" id="g-save-row"><span>SAVE</span><b id="g-save-state">THIS BROWSER</b></div>
+        </div>
+
+        <button class="g-link" id="g-pass-toggle" type="button" aria-expanded="false" aria-controls="g-pass-change">CHANGE PASSWORD</button>
+        <div class="g-pass" id="g-pass-change" hidden>
+          <label class="g-field" for="g-cur"><span>CURRENT PASSWORD</span>
+            <input id="g-cur" type="password" maxlength="64" autocomplete="current-password" placeholder="CURRENT PASSWORD">
+          </label>
+          <label class="g-field" for="g-new"><span>NEW PASSWORD</span>
+            <input id="g-new" type="password" maxlength="64" autocomplete="new-password" placeholder="NEW PASSWORD">
+          </label>
+          <label class="g-field" for="g-new2"><span>CONFIRM NEW PASSWORD</span>
+            <input id="g-new2" type="password" maxlength="64" autocomplete="new-password" placeholder="NEW PASSWORD AGAIN">
+          </label>
+          <p class="g-error" id="g-pass-error" role="alert"></p>
+          <button class="g-submit g-submit-sm" id="g-pass-save" type="button"><span>UPDATE PASSWORD</span><i aria-hidden="true">&rarr;</i></button>
+        </div>
+
+        <button class="g-link g-danger" id="g-delete-toggle" type="button" aria-expanded="false" aria-controls="g-delete">DELETE PROFILE</button>
+        <div class="g-pass" id="g-delete" hidden>
+          <p class="g-copy">This removes <b id="g-delete-name">NOVA</b> and its level, loadouts, pass, challenges and rank from this browser.</p>
+          <label class="g-field" for="g-delete-input"><span>TYPE THE USERNAME TO CONFIRM</span>
+            <input id="g-delete-input" type="text" maxlength="14" autocomplete="off" spellcheck="false" placeholder="USERNAME">
+          </label>
+          <p class="g-error" id="g-delete-error" role="alert"></p>
+          <button class="g-signout" id="g-delete-confirm" type="button">DELETE PROFILE</button>
+          <button class="g-link" id="g-delete-cancel" type="button">CANCEL</button>
+        </div>
+
+        <button class="g-alt" id="g-keep" type="button" hidden>CREATE AN ACCOUNT &middot; KEEP THIS SAVE</button>
+        <button class="g-signout" id="g-signout" type="button">SIGN OUT</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="g-foot"><span>SHATTERED VIOLET GAMES</span><span>KEYBOARD + MOUSE &middot; GAMEPAD</span></footer>
+</div>
+
 <div id="sp-loading">
   <div class="ld-sky"></div>
   <div class="ld-glow" aria-hidden="true"></div>
@@ -325,7 +432,7 @@
       <button data-tab="store">STORE</button>
       <button data-tab="quests">QUESTS</button>
     </nav>
-    <div class="sp-account" id="sp-account" title="Click to rename your operator"><span><b id="sp-account-name">PLAYER ONE</b><small id="sp-account-level">LEVEL 01 · RECRUIT</small></span><span class="sp-avatar">P</span></div>
+    <div class="sp-account" id="sp-account" role="button" tabindex="0" title="Profile · rename or sign out"><span><b id="sp-account-name">PLAYER ONE</b><small id="sp-account-level">LEVEL 01 · RECRUIT</small></span><span class="sp-avatar">P</span></div>
   </header>
 
   <section class="sp-home sp-page is-active" data-page="play">
@@ -531,6 +638,7 @@
 <script src="vendor/babylon.js"></script>
 <script src="vendor/babylon.glTF2FileLoader.js"></script>
 <script src="assets/quaternius-mannequin.js?v=4"></script>
+<script src="js/profile.js?v=1"></script>
 <script src="js/world.js?v=3"></script>
 <script src="js/destruction.js?v=1"></script>
 <script src="js/office.js?v=3"></script>
@@ -542,18 +650,18 @@
 <script src="js/juice.js?v=2"></script>
 <script src="js/audio.js?v=4"></script>
 <script src="js/handling.js?v=1"></script>
-<script src="js/attachments.js?v=1"></script>
+<script src="js/attachments.js?v=2"></script>
 <script src="js/matchflow.js?v=1"></script>
-<script src="js/competitive.js?v=1"></script>
-<script src="js/social.js?v=1"></script>
-<script src="js/challenges.js?v=1"></script>
+<script src="js/competitive.js?v=2"></script>
+<script src="js/social.js?v=2"></script>
+<script src="js/challenges.js?v=2"></script>
 <script src="js/audio-space.js?v=1"></script>
 <script src="js/minimap.js?v=1"></script>
 <script src="js/pickups.js?v=1"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=4"></script>
-<script src="js/battle.js?v=27"></script>
+<script src="js/battle.js?v=28"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
@@ -565,18 +673,19 @@
 <script src="js/crosshair.js?v=1"></script>
 <script src="js/quality.js?v=14"></script>
 <script src="js/tracks.js?v=3"></script>
-<script src="js/progress.js?v=2"></script>
-<script src="js/operators.js?v=1"></script>
-<script src="js/battlepass.js?v=1"></script>
+<script src="js/progress.js?v=3"></script>
+<script src="js/operators.js?v=2"></script>
+<script src="js/battlepass.js?v=2"></script>
 <script src="js/modes.js?v=1"></script>
 <script src="js/gadgets.js?v=1"></script>
 <script src="js/ai-roles.js?v=1"></script>
 <script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=19"></script>
+<script src="js/hub.js?v=20"></script>
 <script src="js/settings.js?v=6"></script>
 <script src="js/gamepad.js?v=3"></script>
 <script src="js/keybinds.js?v=5"></script>
 <script src="js/main.js?v=116"></script>
-<script src="js/menu.js?v=14"></script>
+<script src="js/menu.js?v=15"></script>
+<script src="js/account.js?v=3"></script>
 </body>
 </html>

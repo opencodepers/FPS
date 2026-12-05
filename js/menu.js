@@ -50,6 +50,10 @@
     setText("ld-op-name", name);
     setText("ld-op-level", title + " · LEVEL " + String(level).padStart(2, "0"));
   }
+  // js/account.js calls this after a sign-in, rename or sign-out so the header,
+  // party slot and loading card follow the session.
+  window.__spPaintIdentity = paintIdentity;
+
   function paintBrief() {
     const set = setText;
     const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
@@ -238,9 +242,14 @@
   });
   document.getElementById("sp-main-menu").addEventListener("click", showLobby);
 
-  // Rename: there is no account system, so the operator name is a local
-  // preference, shared with the loading card, party slot and net presence.
+  // The account chip opens the profile card in the sign-in gate, where the
+  // display name can be changed and the session signed out. The old inline
+  // prompt is kept only as a fallback if js/account.js did not load.
   document.getElementById("sp-account")?.addEventListener("click", () => {
+    if (window.__spAccount && window.__spAccount.open) {
+      window.__spAccount.open("profile");
+      return;
+    }
     const next = window.prompt("OPERATOR NAME", operatorName());
     if (next == null) return;
     const clean = String(next).replace(/[^A-Za-z0-9 _-]/g, "").replace(/\s+/g, " ").trim().slice(0, 14);
@@ -365,8 +374,25 @@
   if (tipEl) tipEl.textContent = tips[0];
 
   // ---- Loading --------------------------------------------------------------
+  // A deploy link starts the match on its own. If the sign-in gate is still up,
+  // hold that request until it closes instead of starting behind the panel.
+  function autoDeploy() {
+    if (!ready || window.__spGameStarted) return;
+    if (document.body.classList.contains("sp-gated")) { window.__spPendingDeploy = true; return; }
+    beginGame();
+  }
+  addEventListener("sp-gate-closed", () => {
+    setReady();
+    if (!window.__spPendingDeploy) return;
+    window.__spPendingDeploy = false;
+    setTimeout(autoDeploy, 140);
+  });
+
   function setReady() {
     if (ready || !window.__spReady) return;
+    // The gate owns the screen until a profile is chosen; the loading bar waits
+    // behind it so the brief and the operator card show the signed-in player.
+    if (document.body.classList.contains("sp-gated")) return;
     ready = true;
     status.textContent = "ARENA READY";
     if (stageEl) stageEl.textContent = "READY";
@@ -385,7 +411,7 @@
       // A map link (?map=island&deploy=1) deploys straight into that map instead
       // of reloading into the lobby and asking for a second PLAY press.
       if (/(?:^|[?&])deploy=1(?:&|$)/.test(location.search)) {
-        setTimeout(() => { if (!window.__spGameStarted) beginGame(); }, 400);
+        setTimeout(autoDeploy, 400);
       }
     }, 300);
   }
@@ -393,6 +419,7 @@
   let fakeProgress = 4;
   const progressTimer = setInterval(() => {
     if (ready) { clearInterval(progressTimer); return; }
+    if (document.body.classList.contains("sp-gated")) return;
     fakeProgress = Math.min(88, fakeProgress + Math.random() * 5);
     fill.style.width = fakeProgress + "%";
     percent.textContent = Math.floor(fakeProgress) + "%";

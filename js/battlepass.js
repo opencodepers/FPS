@@ -3,7 +3,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.pass.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.pass.v1") : "shatter.pass.v1";
   const TIER_XP = 500;
   const TIERS = 20;
 

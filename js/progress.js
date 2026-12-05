@@ -7,7 +7,8 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.progress.v1";
+  // One career per profile (js/profile.js scopes the key).
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.progress.v1") : "shatter.progress.v1";
   const WEAPONS = ["rifle", "pistol", "knife", "grenade", "shard", "smg", "shotgun", "sniper"];
 
   // One rotating objective a day. The id doubles as the stat it counts.

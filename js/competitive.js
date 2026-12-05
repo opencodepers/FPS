@@ -7,7 +7,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.competitive.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.competitive.v1") : "shatter.competitive.v1";
   const K = 28;
   const PLACEMENT_K = 44;
   const PLACEMENT_MATCHES = 5;

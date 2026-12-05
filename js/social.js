@@ -6,7 +6,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.social.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.social.v1") : "shatter.social.v1";
   const RECENT_MAX = 12;
   const REPORTS_MAX = 20;
   const CODE_RE = /^[A-Z0-9]{4,10}$/;

@@ -6,7 +6,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.challenges.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.challenges.v1") : "shatter.challenges.v1";
   const WEEKLY_XP = 220;
   const MILESTONE_XP = 120;
 

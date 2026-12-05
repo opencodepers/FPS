@@ -4,7 +4,7 @@
 (() => {
   "use strict";
 
-  const KEY = "shatter.loadout.v1";
+  const KEY = window.SPProfile ? window.SPProfile.key("shatter.loadout.v1") : "shatter.loadout.v1";
 
   const OPERATORS = [
     {
