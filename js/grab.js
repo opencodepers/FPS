@@ -1,42 +1,101 @@
-// Carry and fling: point at anything in the arena, hold R to pick it up, walk
-// around with it, let go to throw it. No physics engine — one kinematic body at
-// a time, gravity after release, and the collider entry for that mesh follows it
-// so the hole it leaves behind is not an invisible wall.
+// Telekinesis: grab, carry, charge, throw.
+//
+// The prop's size sets the weight class. Light props fly far and hum high;
+// heavy props need both hands, slow your walk, land short and hit hard. Holding
+// charges the throw, the reticle bracket and tag name what is in reach, and the
+// readout above the feet shows the charge. Distant props are dragged in, a
+// thrown prop can be caught, and the last throw can be recalled.
+//
+// No physics engine: one carried body at a time, gravity after release, and the
+// collider entry follows the mesh so the hole it leaves is not an invisible wall.
 (() => {
   "use strict";
-  const REACH = 8;          // how far the look-ray picks
-  const HOLD = 1.9;         // metres in front of the camera while carried
-  const THROW = 13;         // launch speed on release
+  const REACH = 8;            // instant pick range
+  const DRAG_REACH = 14;      // props inside this get dragged instead of refused
+  const HOLD = 1.9;           // metres in front of the player while carried
+  const THROW = 13;           // launch speed at full charge, medium prop
   const LIFT = 3.2;
   const GRAVITY = 26;
   const BOUNCE = 0.32;
   const DRAG = 0.76;
   const LIMIT = 22.5;
-  const SETTLE = 0.9;       // speed below which a thrown prop stops moving
-  // Never grabbable: this weapon's effects, other operators, the lobby set and
-  // the player's own body.
-  const SKIP = /^(impact|fx|mp\d|bot\d|dummy|sc[A-Z]|floor)/;
+  const SETTLE = 0.9;
+  const CHARGE = 0.9;         // seconds of holding for full power
+  const SCAN = 0.07;          // target scan period
+  const MAX_RADIUS = 2.1;
+  const CATCH_RANGE = 2.6;
+  const RECALL_TIME = 3.2;    // seconds a throw stays recallable
+  const SELF_PULL_CD = 3.5;
+  const SKIP = /^(impact|fx|mp\d|bot\d|dummy|sc[A-Z]|floor|tk)/;
   const BODY = /Body\.002|Barrel|Scope|Metal Parts|Rivets|Straps|mannequin/i;
+  const RAYS = [[0, 0], [34, 0], [-34, 0], [0, 30], [0, -30]];
+
+  const WEIGHTS = {
+    light: { id: "light", label: "LIGHT", throw: 1.14, lift: 1.12, speed: 1.0, power: 0.85, rumble: 0.06 },
+    medium: { id: "medium", label: "MEDIUM", throw: 1.0, lift: 1.0, speed: 0.92, power: 1.0, rumble: 0.1 },
+    heavy: { id: "heavy", label: "HEAVY", throw: 0.82, lift: 0.86, speed: 0.76, power: 1.45, rumble: 0.18 },
+  };
+
+  function weightOf(radius) {
+    if (radius <= 0.55) return WEIGHTS.light;
+    if (radius <= 1.15) return WEIGHTS.medium;
+    return WEIGHTS.heavy;
+  }
 
   function create(scene, camera, opts) {
     const player = opts.player;
     const colliders = opts.colliders || [];
-    // Optional: a thrown prop is a weapon, so it smashes what it lands on.
     const destruction = opts.destruction || null;
     const toast = document.getElementById("toast");
     const engine = scene.getEngine();
+    const ui = {
+      tag: document.getElementById("tk-tag"),
+      tagName: document.querySelector("#tk-tag b"),
+      tagMeta: document.querySelector("#tk-tag small"),
+      reach: document.getElementById("tk-reach"),
+      carry: document.getElementById("tk-carry"),
+      carryName: document.getElementById("tk-carry-name"),
+      carryMeta: document.getElementById("tk-carry-meta"),
+      power: document.getElementById("tk-power-fill"),
+      touch: document.getElementById("tk-touch"),
+    };
 
     let held = null;
+    let aim = null;
+    let aimList = [];
+    let aimIndex = 0;
+    let pull = null;           // { mesh, t, from } for a dragged prop
+    let lastThrown = null;
+    let lastThrownAt = 0;
+    let selfPullCd = 0;
+    let scanIn = 0;
     let toastIn = 0;
+    let trailAt = 0;
     const flying = [];
     const dir = new BABYLON.Vector3();
     const point = new BABYLON.Vector3();
+    const tmp = new BABYLON.Vector3();
+
+    const cfg = () => {
+      const s = window.__settings && window.__settings.get ? window.__settings.get() : null;
+      return s || window.SP_SETTINGS_DEFAULTS || {};
+    };
+    const mods = () => {
+      const l = window.__loadout && window.__loadout.mods ? window.__loadout.mods() : null;
+      const base = l && l.tk ? l.tk : { reach: 1, throw: 1, power: 1, carry: 1 };
+      const grip = window.__tkGrip ? 1.08 : 1;
+      return { reach: base.reach * grip, throw: base.throw * grip, power: base.power, carry: base.carry };
+    };
+    const modeRules = () => {
+      const b = window.__battle && window.__battle.mode ? window.__battle.mode() : null;
+      return b || null;
+    };
 
     function say(text) {
       if (!toast) return;
       toast.textContent = text;
       toast.classList.add("on");
-      toastIn = 1.4;
+      toastIn = 1.5;
     }
 
     function underPlayer(mesh) {
@@ -56,16 +115,11 @@
         if (c.mesh === mesh) return c;
         if (c.mesh) continue;
         const d = Math.hypot((c.min.x + c.max.x) / 2 - centre.x, (c.min.z + c.max.z) / 2 - centre.z);
-        if (d < bestDist) {
-          bestDist = d;
-          best = c;
-        }
+        if (d < bestDist) { bestDist = d; best = c; }
       }
       return best;
     }
 
-    // Babylon only refreshes world-space bounds at render time, so a prop that
-    // moved this frame would report its old box to the collider and the carry.
     function worldBounds(mesh) {
       mesh.computeWorldMatrix(true);
       const info = mesh.getBoundingInfo();
@@ -73,8 +127,6 @@
       return info.boundingBox;
     }
 
-    // The controller reads these boxes every frame, so a carried prop has to move
-    // its box (or leave an invisible wall) and a thrown one has to carry it along.
     function syncCollider(mesh, c) {
       if (!c) return;
       const bb = worldBounds(mesh);
@@ -82,134 +134,693 @@
       c.max.copyFrom(bb.maximumWorld);
     }
 
-    function grab() {
-      const ray = scene.createPickingRay(engine.getRenderWidth() / 2, engine.getRenderHeight() / 2, BABYLON.Matrix.Identity(), camera);
-      ray.length = REACH * 3;
-      const pick = scene.pickWithRay(ray, grabbable);
-      if (!pick || !pick.hit || !pick.pickedMesh) {
-        say("NOTHING TO PICK UP — LOOK AT SOMETHING");
-        return;
+    function labelOf(mesh) {
+      return String(mesh.name || "PROP")
+        .replace(/[_.]+/g, " ")
+        .replace(/\s+/g, " ")
+        .replace(/^TK /i, "")
+        .trim()
+        .toUpperCase()
+        .slice(0, 22) || "PROP";
+    }
+
+    function screenRay(dx, dy) {
+      const w = engine.getRenderWidth();
+      const h = engine.getRenderHeight();
+      const ray = scene.createPickingRay(w / 2 + dx, h / 2 + dy, BABYLON.Matrix.Identity(), camera);
+      ray.length = Math.max(REACH, DRAG_REACH) * 3;
+      return ray;
+    }
+
+    // Five rays in a shallow cone, so a prop slightly off the reticle still
+    // reads. The list is ordered by how close each hit sits to the centre.
+    function scanTargets() {
+      const out = [];
+      for (const [dx, dy] of RAYS) {
+        const pick = scene.pickWithRay(screenRay(dx, dy), grabbable);
+        if (!pick || !pick.hit || !pick.pickedMesh) continue;
+        const mesh = pick.pickedMesh;
+        if (out.some((t) => t.mesh === mesh)) continue;
+        const radius = mesh.getBoundingInfo().boundingSphere.radiusWorld;
+        const prop = !destruction || !destruction.hasProp || destruction.hasProp(mesh);
+        if (!prop && radius > MAX_RADIUS) continue;
+        const dist = BABYLON.Vector3.Distance(camera.position, pick.pickedPoint);
+        out.push({
+          mesh,
+          point: pick.pickedPoint,
+          distance: dist,
+          radius,
+          big: radius > MAX_RADIUS,
+          weight: weightOf(radius),
+          label: labelOf(mesh),
+          tag: mesh.metadata && mesh.metadata.tkTag ? String(mesh.metadata.tkTag) : null,
+        });
       }
-      const mesh = pick.pickedMesh;
+      return out;
+    }
+
+    function currentTarget() {
+      if (!aimList.length) return null;
+      if (aimIndex >= aimList.length) aimIndex = 0;
+      return aimList[aimIndex];
+    }
+
+    function setText(el, text) {
+      if (el && el.__tk !== text) { el.__tk = text; el.textContent = text; }
+    }
+
+    function hideHud() {
+      if (ui.tag) ui.tag.classList.remove("on", "big");
+      if (ui.carry) ui.carry.classList.remove("on");
+      if (ui.reach) ui.reach.classList.remove("on");
+      glow(null);
+    }
+
+    // ---- preview geometry -------------------------------------------------
+    let arcMesh = null;
+    let landRing = null;
+    let sheen = null;
+    let sheenMesh = null;
+    function glow(mesh) {
+      if (sheenMesh === mesh) return;
+      try {
+        if (!sheen) sheen = new BABYLON.HighlightLayer("tkSheen", scene);
+        if (sheenMesh) sheen.removeMesh(sheenMesh);
+        sheenMesh = mesh || null;
+        if (sheenMesh) {
+          sheen.addMesh(sheenMesh, BABYLON.Color3.FromHexString("#ffd27a"));
+        }
+      } catch (e) { /* highlight layer unsupported */ }
+    }
+    function ensurePreview() {
+      if (!arcMesh) {
+        const seed = [];
+        for (let i = 0; i < 23; i++) seed.push(new BABYLON.Vector3(0, -50, 0));
+        arcMesh = BABYLON.MeshBuilder.CreateLines("tkArc", { points: seed, updatable: true }, scene);
+        arcMesh.color = BABYLON.Color3.FromHexString("#ffd27a");
+        arcMesh.isPickable = false;
+        arcMesh.alpha = 0.7;
+        arcMesh.setEnabled(false);
+      }
+      if (!landRing) {
+        landRing = BABYLON.MeshBuilder.CreateTorus("tkLand", { diameter: 0.9, thickness: 0.045, tessellation: 24 }, scene);
+        const m = new BABYLON.StandardMaterial("tkLandMat", scene);
+        m.emissiveColor = BABYLON.Color3.FromHexString("#ffd27a");
+        m.disableLighting = true;
+        m.alpha = 0.85;
+        landRing.material = m;
+        landRing.isPickable = false;
+        landRing.setEnabled(false);
+      }
+    }
+
+    function hidePreview() {
+      if (arcMesh) arcMesh.setEnabled(false);
+      if (landRing) landRing.setEnabled(false);
+    }
+
+    // A cheap ballistic preview: the same gravity the throw uses, drawn as a
+    // dotted line (a plain line, but it reads as an arc) with a landing ring.
+    function paintPreview(weight, charge) {
+      ensurePreview();
+      const power = 0.55 + 0.45 * Math.min(1, charge);
+      const rules = modeRules();
+      const g = GRAVITY * (rules && rules.gravity ? rules.gravity : 1);
+      const speed = THROW * weight.throw * power * mods().throw;
+      const f = player.state.facing;
+      const from = new BABYLON.Vector3(
+        player.state.pos.x + Math.sin(f) * (held ? held.reach : HOLD),
+        player.state.pos.y + 0.9,
+        player.state.pos.z + Math.cos(f) * (held ? held.reach : HOLD)
+      );
+      const v = new BABYLON.Vector3(Math.sin(f) * speed, LIFT * weight.lift * (0.7 + 0.3 * power), Math.cos(f) * speed);
+      const pts = [from.clone()];
+      const p = from.clone();
+      let landed = false;
+      for (let i = 0; i < 22; i++) {
+        if (!landed) {
+          v.y -= g * 0.035;
+          p.addInPlace(v.scale(0.035));
+          if (p.y < 0.05) { p.y = 0.05; landed = true; }
+        }
+        pts.push(p.clone());
+      }
+      BABYLON.MeshBuilder.CreateLines("tkArc", { points: pts, instance: arcMesh });
+      arcMesh.setEnabled(true);
+      const end = pts[pts.length - 1];
+      landRing.position.set(end.x, Math.max(0.03, end.y), end.z);
+      landRing.setEnabled(true);
+    }
+
+    function releaseSensitivity(body) {
+      if (body && body.sens != null && player.setSensitivity) {
+        player.setSensitivity(body.sens);
+        body.sens = null;
+      }
+    }
+
+    function rumble(strength) {
+      const pads = window.__gamepads;
+      if (pads && pads.rumble) { try { pads.rumble(strength, 70); } catch (e) { /* no pad */ } }
+    }
+
+    function attach(target) {
+      const mesh = target.mesh;
       mesh.unfreezeWorldMatrix();
       mesh.computeWorldMatrix(true);
-      // A whole wall held in front of the camera covers the screen and hides the
-      // fight. Crates, panels and rocks carry well; anything wall-sized does not.
-      const radius = mesh.getBoundingInfo().boundingSphere.radiusWorld;
-      if (radius > 2.1) {
-        say("TOO BIG TO CARRY");
-        return;
-      }
-      const collider = colliderFor(mesh);
-      // Park the box while carried: the body sits in front of the camera and
-      // would otherwise shove the player backwards every frame.
-      if (collider) {
-        collider.min.set(0, 0, 0);
-        collider.max.set(0, 0, 0);
-      }
-      // Rest height: how far this mesh's origin sits above its own bottom. A
-      // released prop lands on the floor instead of hovering at the height it
-      // was picked up from — which is what left the box on top of a stack
-      // hanging in mid-air. Merged furniture bakes its geometry in world space,
-      // so the offset can be negative; that is fine.
+      // Debris and other unregistered bits carry without a collider: stealing
+      // a nearby crate's box would make it an invisible wall.
+      const registered = !destruction || !destruction.hasProp || destruction.hasProp(mesh);
+      const collider = registered ? colliderFor(mesh) : null;
+      if (collider) { collider.min.set(0, 0, 0); collider.max.set(0, 0, 0); }
       const rest = mesh.position.y - worldBounds(mesh).minimumWorld.y;
-      held = {
+      const s = cfg();
+      const weight = target.weight || weightOf(target.radius);
+      const body = {
         mesh,
         collider,
         rest: rest + 0.015,
-        // Keep the grab point under the crosshair, but never let a far pick
-        // shove the prop out of frame.
-        offset: mesh.position.subtract(pick.pickedPoint).scaleInPlace(0.35),
+        offset: s.carrySway === false ? new BABYLON.Vector3() : mesh.position.subtract(target.point || mesh.position).scaleInPlace(0.35),
         prev: mesh.position.clone(),
         velocity: new BABYLON.Vector3(),
-        reach: Math.min(3.8, Math.max(HOLD, radius * 1.9)),
+        spin: new BABYLON.Vector3(),
+        reach: Math.min(3.8, Math.max(HOLD, (target.radius || 0.4) * 1.9)),
+        weight,
+        label: target.label || labelOf(mesh),
+        charge: 0,
+        sens: null,
+        aim: false,
+        registered,
+        lastFacing: player.state.facing,
       };
-      // The stack physics stops tracking it while it is in the air: grab owns
-      // it until it lands, or the two systems fight over its position.
+      const scale = Number(s.carrySensitivity);
+      if (player.setSensitivity && Number.isFinite(scale) && scale !== 1 && player.getSensitivity) {
+        body.sens = player.getSensitivity();
+        player.setSensitivity(body.sens * scale);
+      }
+      // A live grenade: hold its fuse and send it back.
+      if (mesh.metadata && mesh.metadata.tkNade != null && window.__weapon && window.__weapon.grabNade) {
+        body.nade = window.__weapon.grabNade(mesh);
+      }
+      held = body;
+      if (player.setCarryScale) player.setCarryScale(weight.speed * mods().carry);
       if (destruction) destruction.hold(mesh, true);
-      say("CARRYING " + (mesh.name || "PROP").toUpperCase().slice(0, 22) + " — RELEASE R TO THROW");
+      if (window.__audio && window.__audio.carryStart) window.__audio.carryStart(weight.id);
+      rumble(weight.rumble);
+      say("CARRYING " + body.label + " — " + weight.label);
+      paintHud();
+      return true;
     }
 
-    function release() {
-      if (!held) return;
+    // A prop 8–14 m out is dragged in over a short beat instead of refused.
+    function beginPull(target) {
+      const mesh = target.mesh;
+      mesh.unfreezeWorldMatrix();
+      const collider = colliderFor(mesh);
+      if (collider) { collider.min.set(0, 0, 0); collider.max.set(0, 0, 0); }
+      if (destruction) destruction.hold(mesh, true);
+      pull = { mesh, target, t: 0, from: mesh.position.clone() };
+      if (window.__audio && window.__audio.impact) window.__audio.impact("stone", mesh.position);
+      say("PULLING " + target.label);
+      return true;
+    }
+
+    function catchIncoming() {
+      const pos = player.state.pos;
+      for (let i = flying.length - 1; i >= 0; i--) {
+        const body = flying[i];
+        const d = BABYLON.Vector3.Distance(body.mesh.position, new BABYLON.Vector3(pos.x, pos.y + 1, pos.z));
+        if (d > CATCH_RANGE) continue;
+        const close = new BABYLON.Vector3(pos.x - body.mesh.position.x, 0, pos.z - body.mesh.position.z).normalize();
+        if (BABYLON.Vector3.Dot(body.velocity, close) <= 0) continue;
+        flying.splice(i, 1);
+        if (body.trail) { body.trail.dispose(); body.trail = null; }
+        if (destruction) destruction.hold(body.mesh, true);
+        attach({
+          mesh: body.mesh, point: body.mesh.position, radius: body.mesh.getBoundingInfo().boundingSphere.radiusWorld,
+          weight: body.weight, label: body.label,
+        });
+        say("CAUGHT — " + body.label);
+        if (window.__tkStats) window.__tkStats.record("catch");
+        rumble(0.3);
+        return true;
+      }
+      return false;
+    }
+
+    // The last throw comes back if it is still nearby and the player presses R
+    // at nothing.
+    function recall() {
+      if (!lastThrown || performance.now() - lastThrownAt > RECALL_TIME * 1000) return false;
+      const d = BABYLON.Vector3.Distance(lastThrown.mesh.position, player.state.pos);
+      if (d > DRAG_REACH) return false;
+      if (flying.includes(lastThrown)) {
+        flying.splice(flying.indexOf(lastThrown), 1);
+        if (lastThrown.trail) { lastThrown.trail.dispose(); lastThrown.trail = null; }
+      }
+      beginPull({
+        mesh: lastThrown.mesh, radius: lastThrown.radius || 0.4,
+        weight: lastThrown.weight, label: lastThrown.label,
+        point: lastThrown.mesh.position.clone(),
+      });
+      lastThrown = null;
+      return true;
+    }
+
+    // Pull yourself to a heavy anchor: a short, cooldown-gated lunge.
+    function selfPull(target) {
+      if (selfPullCd > 0 || !target) return false;
+      const to = target.point.subtract(player.state.pos);
+      to.y = Math.max(0, to.y * 0.3);
+      to.normalize();
+      player.state.vel.addInPlace(to.scale(9.5));
+      player.state.vel.y += 2.2;
+      selfPullCd = SELF_PULL_CD;
+      if (window.__audio && window.__audio.whoosh) window.__audio.whoosh();
+      rumble(0.3);
+      say("KINETIC PULL");
+      return true;
+    }
+
+    function grab(quiet) {
+      if (!window.__spGameStarted) return false;
+      if (held) return true;
+      if (catchIncoming()) return true;
+      const target = currentTarget();
+      if (!target) {
+        if (!quiet) {
+          if (recall()) return true;
+          const t = scanTargets()[0];
+          if (t && !t.big && t.distance > REACH) return beginPull(t);
+          if (t && !t.big) return selfPull(t);
+          // Nothing to lift: a crate, kit or rifle on the floor still answers.
+          const flag = window.__battle && window.__battle.yankFlag ? window.__battle.yankFlag() : false;
+          if (flag) { rumble(0.2); return true; }
+          const pulled = window.__pickups && window.__pickups.magnet
+            ? window.__pickups.magnet(player.state.pos, 12) : null;
+          if (pulled) { say("PULLED " + pulled); rumble(0.18); return true; }
+          // A prop in reach but behind a wall has its own answer.
+          const p = player.state.pos;
+          let blocked = false;
+          for (const m of scene.meshes) {
+            if (!grabbable(m)) continue;
+            if (Math.hypot(m.position.x - p.x, m.position.z - p.z) > DRAG_REACH) continue;
+            blocked = true;
+            break;
+          }
+          say(blocked ? "NO LINE OF SIGHT — MOVE" : "NOTHING TO PICK UP — LOOK AT SOMETHING");
+        }
+        return false;
+      }
+      if (target.big) {
+        if (!quiet) say("TOO BIG TO CARRY");
+        return false;
+      }
+      if (target.distance > REACH * 1.05) {
+        if (!quiet) return beginPull(target);
+        return beginPull(target);
+      }
+      return attach(target);
+    }
+
+    function release(forceDrop) {
+      if (!held) return false;
       const body = held;
       held = null;
+      window.__tkHeavy = false;
+      if (player.setCarryScale) player.setCarryScale(1);
+      if (body.nade) {
+        dir.copyFrom(camera.getDirection(BABYLON.Axis.Z)).normalize();
+        if (window.__weapon && window.__weapon.rethrowNade) window.__weapon.rethrowNade(body.mesh, dir);
+        releaseSensitivity(body);
+        if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
+        say("GRENADE RETURNED");
+        paintHud();
+        return true;
+      }
+      if (forceDrop) {
+        body.velocity.setAll(0);
+        syncCollider(body.mesh, body.collider);
+        releaseSensitivity(body);
+        if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
+        if (destruction) destruction.hold(body.mesh, false);
+        say("DROPPED");
+        paintHud();
+        return true;
+      }
+      const tap = (body.charge || 0) < 0.16;
+      const power = tap ? 0.42 : 0.55 + 0.45 * Math.min(1, body.charge || 0);
+      const crouch = player.state.slide > 0;
+      // A live barrier feeds the throw; sprinting adds momentum.
+      const barrier = window.__gadgets && window.__gadgets.state().barrier > 0;
+      const momentum = 1 + Math.min(0.3, (player.state.speed || 0) * 0.03);
       dir.copyFrom(camera.getDirection(BABYLON.Axis.Z)).normalize();
-      body.velocity.scaleInPlace(0.45).addInPlace(dir.scale(THROW));
-      body.velocity.y += LIFT;
+      const speed = THROW * body.weight.throw * power * mods().throw * (crouch ? 0.8 : 1) * (barrier ? 1.15 : 1) * momentum;
+      // Soft landing: dropping the prop under a fast fall puts a body between
+      // you and the floor.
+      const falling = !player.state.grounded && player.state.vel && player.state.vel.y < -3.5;
+      if (falling) {
+        body.mesh.position.set(player.state.pos.x, Math.max(0.12, player.state.pos.y - 0.7), player.state.pos.z);
+        body.velocity.setAll(0);
+        say("CUSHIONED");
+      } else {
+        body.velocity.scaleInPlace(0.45).addInPlace(dir.scale(speed));
+        body.velocity.y += LIFT * body.weight.lift * (crouch ? 0.35 : (0.7 + 0.3 * power));
+      }
+      body.spin.set((Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6, (Math.random() - 0.5) * 6);
+      body.radius = body.mesh.getBoundingInfo().boundingSphere.radiusWorld;
+      body.mesh.metadata = Object.assign({}, body.mesh.metadata, {
+        tkStrike: {
+          power: body.weight.power,
+          from: body.mesh.position.clone(),
+          at: performance.now(),
+        },
+      });
       flying.push(body);
+      lastThrown = body;
+      lastThrownAt = performance.now();
       syncCollider(body.mesh, body.collider);
-      say("THROWN");
+      releaseSensitivity(body);
+      if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
+      if (window.__audio && window.__audio.throwProp) window.__audio.throwProp(body.weight.id, body.mesh.position);
+      rumble(body.weight.rumble * 0.6);
+      say((tap ? "TOSSED" : "THROWN") + " — " + Math.round(power * 100) + "%");
+      // A loud throw pulls the room's attention.
+      if (window.__battle && window.__battle.hear) window.__battle.hear(body.mesh.position, 18);
+      if (window.__tkStats) window.__tkStats.record("throw", { label: body.label, weight: body.weight.id, power });
+      hidePreview();
+      paintHud();
+      return true;
+    }
+
+    // Redirection: a thrown prop bounces off a wall with a kept angle instead of
+    // dying there. One short probe per body per frame, and only above a speed
+    // that makes the bounce read.
+    function bounceOffWall(body, dt) {
+      const speed = body.velocity.length();
+      if (speed < 5.5) return;
+      body.bounceCd = (body.bounceCd || 0) - dt;
+      if (body.bounceCd > 0) return;
+      body.bounceCd = 0.1;
+      const ray = new BABYLON.Ray(body.mesh.position, body.velocity.normalizeToNew(), 0.45);
+      const pick = scene.pickWithRay(ray, (m) => m !== body.mesh && m.isPickable && !BODY.test(m.name || ""));
+      if (!pick || !pick.hit) return;
+      const n = pick.getNormal(true);
+      if (!n) return;
+      const v = body.velocity;
+      const d = BABYLON.Vector3.Dot(v, n);
+      v.subtractInPlace(n.scale(2 * d)).scaleInPlace(0.55);
+      v.y = Math.max(0.4, v.y);
+      body.mesh.position.addInPlace(n.scale(0.06));
+      if (window.__audio && window.__audio.propThump) window.__audio.propThump("stone", body.mesh.position);
+    }
+
+    function trailFor(body) {
+      if (body.trail) return body.trail;
+      const pts = [];
+      for (let i = 0; i < 8; i++) pts.push(body.mesh.position.clone());
+      const mesh = BABYLON.MeshBuilder.CreateLines("tkTrail", { points: pts, updatable: true }, scene);
+      mesh.color = BABYLON.Color3.FromHexString("#ffd27a");
+      mesh.alpha = 0.35;
+      mesh.isPickable = false;
+      body.trail = mesh;
+      return mesh;
+    }
+
+    function drop() {
+      if (!held) return false;
+      return release(true);
+    }
+
+    // Hook the destruction layer: a thrown prop that connects answers with a
+    // distinct marker, a material thump and rumble.
+    if (destruction && destruction.setHitHook) {
+      destruction.setHitHook((info) => {
+        if (!info) return;
+        const s = cfg();
+        if (s.propMarkers !== false && window.__combat && window.__combat.hit) {
+          window.__combat.hit({ prop: true, shield: !!info.shield, quiet: true });
+        }
+        if (window.__audio) {
+          if (window.__audio.propThump) window.__audio.propThump(info.kind, info.at);
+          else if (window.__audio.impact) window.__audio.impact(info.kind, info.at);
+        }
+        // A barrel is a promise: break it and the room answers.
+        const md = (info.broke && info.mesh && info.mesh.metadata) || null;
+        if (md && md.tkExplosive && window.__battle && window.__battle.explode) {
+          window.__battle.explode(info.at, 4.6, 95, 8);
+          if (window.__audio && window.__audio.explosion) window.__audio.explosion(info.at);
+        } else if (md && md.tkSmoke && window.__battle && window.__battle.gadgetBlast) {
+          window.__battle.gadgetBlast(info.at, 5.4, { stumble: 0.8 });
+          if (window.__fx && window.__fx.dustPuff) window.__fx.dustPuff(info.at, 20, 2.2);
+        }
+        if (window.__tkStats) {
+          window.__tkStats.record(info.kill ? "kill" : "hit", {
+            kind: info.kind,
+            broke: !!info.broke,
+            at: info.at,
+          });
+        }
+        rumble(Math.min(0.45, 0.12 + (info.speed || 0) * 0.012));
+      });
     }
 
     addEventListener("keydown", (e) => {
-      if (e.code !== "KeyR" || e.repeat || !window.__spGameStarted) return;
-      if (!held) grab();
+      if (!window.__spGameStarted) return;
+      // Switching weapons while carrying drops the prop where you stand.
+      if (/^Digit[1-4]$/.test(e.code) && held) { drop(); return; }
+      if (e.code !== "KeyR" || e.repeat) return;
+      if (cfg().grabToggle) { if (held) release(); else grab(); }
+      else if (!held) grab();
     });
     addEventListener("keyup", (e) => {
-      if (e.code === "KeyR" && held) release();
+      if (e.code !== "KeyR" || cfg().grabToggle) return;
+      if (held) release();
     });
+    addEventListener("mousedown", (e) => {
+      if (e.button !== 2 || !held) return;
+      held.aim = true;
+      if (player.setSensitivity && player.getSensitivity) player.setSensitivity(player.getSensitivity() * 0.45);
+    });
+    addEventListener("mouseup", (e) => {
+      if (e.button !== 2 || !held || !held.aim) return;
+      held.aim = false;
+      if (player.setSensitivity && player.getSensitivity) player.setSensitivity(player.getSensitivity() / 0.45);
+    });
+    addEventListener("wheel", (e) => {
+      if (!aimList.length || held || !window.__spGameStarted) return;
+      aimIndex = (aimIndex + (e.deltaY > 0 ? 1 : -1) + aimList.length) % aimList.length;
+      e.preventDefault();
+    }, { passive: false });
     addEventListener("blur", () => { if (held) release(); });
+
+    if (ui.touch) {
+      ui.touch.addEventListener("pointerdown", (e) => { e.preventDefault(); grab(); });
+      const up = (e) => { e.preventDefault(); if (held) release(); };
+      ui.touch.addEventListener("pointerup", up);
+      ui.touch.addEventListener("pointercancel", up);
+      ui.touch.addEventListener("pointerleave", up);
+    }
+
+    function paintHud() {
+      const s = cfg();
+      const on = s.tkHud !== false && !!window.__spGameStarted;
+      if (!on) { hideHud(); return; }
+      if (held) {
+        const toggle = !!s.grabToggle;
+        if (ui.tag) ui.tag.classList.remove("on", "big");
+        if (ui.reach) ui.reach.classList.remove("on");
+        setText(ui.carryName, held.label);
+        setText(ui.carryMeta, held.weight.label + (toggle ? " · PRESS R TO THROW" : " · RELEASE TO THROW") + " · " + Math.round((held.charge || 0) * 100) + "%");
+        if (ui.power) ui.power.style.width = Math.round((held.charge || 0) * 100) + "%";
+        if (ui.carry) ui.carry.classList.add("on");
+        return;
+      }
+      if (ui.carry) ui.carry.classList.remove("on");
+      if (ui.reach) ui.reach.classList.toggle("on", !!aim && !aim.big);
+      // A soft rim on the prop under the reticle, so the arena teaches itself.
+      glow(aim && !aim.big ? (aimList[aimIndex] ? aimList[aimIndex].mesh : null) : null);
+      if (!aim) { if (ui.tag) ui.tag.classList.remove("on", "big"); return; }
+      setText(ui.tagName, aim.label);
+      setText(ui.tagMeta, aim.big
+        ? "TOO BIG TO CARRY"
+        : (aim.tag ? aim.tag + " · " : "") + aim.weight.label + (aim.distance > REACH ? " · PULL" : (s.grabToggle ? " · PRESS R" : " · HOLD R")));
+      if (ui.tag) { ui.tag.classList.add("on"); ui.tag.classList.toggle("big", aim.big); }
+    }
 
     function update(dt) {
       if (toastIn > 0) {
         toastIn -= dt;
         if (toastIn <= 0 && toast) toast.classList.remove("on");
       }
+      if (window.__spGameStarted && !held && !pull) {
+        scanIn -= dt;
+        if (scanIn <= 0) {
+          scanIn = SCAN;
+          aimList = scanTargets();
+          if (aimIndex >= aimList.length) aimIndex = 0;
+          aim = currentTarget();
+          if (aim) {
+            aim = {
+              label: aim.label, weight: aim.weight, big: aim.big,
+              tag: aim.tag, distance: aim.distance,
+            };
+          }
+        }
+      } else if (held || pull || !window.__spGameStarted) {
+        aimList = [];
+        aim = null;
+        scanIn = 0;
+      }
+
+      if (pull) {
+        pull.t += dt / 0.4;
+        const to = player.state.pos;
+        const dest = new BABYLON.Vector3(to.x, to.y + 0.8, to.z);
+        const k = 1 - Math.exp(-10 * dt);
+        pull.mesh.position.addInPlace(dest.subtract(pull.mesh.position).scale(k));
+        if (pull.t >= 1) {
+          const t = pull.target;
+          pull = null;
+          attach({ mesh: t.mesh, point: t.mesh.position, radius: t.radius, weight: t.weight, label: t.label });
+        }
+        paintHud();
+        return;
+      }
+
+      if (selfPullCd > 0) selfPullCd = Math.max(0, selfPullCd - dt);
+      if (player && player.state && player.state.down > 0 && held) release(true);
+
+      if (held && held.registered && destruction && destruction.hasProp && !destruction.hasProp(held.mesh)) {
+        // The prop came apart in your hands.
+        release(true);
+        return;
+      }
 
       if (held) {
-        // In front of the PLAYER, not the camera: the chase camera sits behind
-        // him, so anchoring on it put the prop between the lens and his back.
+        glow(null);
+        held.charge = Math.min(1, (held.charge || 0) + dt / CHARGE);
         const f = player.state.facing;
+        const sway = cfg().carrySway !== false;
         point.set(
           player.state.pos.x + Math.sin(f) * held.reach,
           player.state.pos.y + 0.9,
           player.state.pos.z + Math.cos(f) * held.reach
-        ).addInPlace(held.offset);
-        const k = 1 - Math.exp(-18 * dt);
+        );
+        if (sway) {
+          // Carry inertia: a hard turn swings the prop wide instead of pinning
+          // it to the reticle.
+          let turn = f - (held.lastFacing || f);
+          while (turn > Math.PI) turn -= Math.PI * 2;
+          while (turn < -Math.PI) turn += Math.PI * 2;
+          held.swing = (held.swing || 0) * Math.exp(-8 * dt) + turn * 1.4;
+          held.lastFacing = f;
+          point.addInPlace(new BABYLON.Vector3(Math.cos(f), 0, -Math.sin(f)).scale(held.swing));
+          point.addInPlace(held.offset);
+        }
+        const k = 1 - Math.exp(-(sway ? 18 : 42) * dt);
         const pos = held.mesh.position;
-        const dx = (point.x - pos.x) * k;
-        const dy = (point.y - pos.y) * k;
-        const dz = (point.z - pos.z) * k;
+        const dx = (point.x - pos.x) * k, dy = (point.y - pos.y) * k, dz = (point.z - pos.z) * k;
         pos.set(pos.x + dx, pos.y + dy, pos.z + dz);
         held.velocity.set(dx / Math.max(dt, 1e-3), dy / Math.max(dt, 1e-3), dz / Math.max(dt, 1e-3));
         held.prev.copyFrom(pos);
+        window.__tkHeavy = held.weight.id === "heavy";
+        // Charging shows the arc and the landing ring.
+        if (held.charge > 0.05) paintPreview(held.weight, held.charge);
+      } else {
+        hidePreview();
       }
 
+      trailAt -= dt;
       for (let i = flying.length - 1; i >= 0; i--) {
         const body = flying[i];
         if (destruction) destruction.strike(body.mesh, body.velocity);
+        bounceOffWall(body, dt);
         const pos = body.mesh.position;
-        body.velocity.y -= GRAVITY * dt;
+        const rules = modeRules();
+        const g = GRAVITY * (rules && rules.gravity ? rules.gravity : 1);
+        body.velocity.y -= g * dt;
         pos.addInPlace(body.velocity.scale(dt));
+        // Tumble: heavy props roll slower, light ones flip end over end.
+        if (body.spin) {
+          body.mesh.rotation.x += body.spin.x * dt;
+          body.mesh.rotation.y += body.spin.y * dt;
+          body.mesh.rotation.z += body.spin.z * dt;
+        }
         if (pos.y < body.rest) {
           pos.y = body.rest;
           body.velocity.y *= -BOUNCE;
           body.velocity.x *= DRAG;
           body.velocity.z *= DRAG;
+          if (window.__audio && window.__audio.propThump && body.velocity.length() > 3) {
+            window.__audio.propThump("stone", pos);
+          }
         }
-        if (pos.x < -LIMIT || pos.x > LIMIT) {
-          pos.x = Math.max(-LIMIT, Math.min(LIMIT, pos.x));
-          body.velocity.x *= -BOUNCE;
-        }
-        if (pos.z < -LIMIT || pos.z > LIMIT) {
-          pos.z = Math.max(-LIMIT, Math.min(LIMIT, pos.z));
-          body.velocity.z *= -BOUNCE;
-        }
+        if (pos.x < -LIMIT || pos.x > LIMIT) { pos.x = Math.max(-LIMIT, Math.min(LIMIT, pos.x)); body.velocity.x *= -BOUNCE; }
+        if (pos.z < -LIMIT || pos.z > LIMIT) { pos.z = Math.max(-LIMIT, Math.min(LIMIT, pos.z)); body.velocity.z *= -BOUNCE; }
         syncCollider(body.mesh, body.collider);
+        // Prop surf: standing on a moving crate carries you with it.
+        const pl = player.state.pos;
+        if (body.velocity.lengthSquared() > 9
+          && Math.hypot(body.mesh.position.x - pl.x, body.mesh.position.z - pl.z) < 0.85
+          && pl.y > body.mesh.position.y - 0.2 && pl.y < body.mesh.position.y + 1.1) {
+          pl.x += body.velocity.x * dt * 0.55;
+          pl.z += body.velocity.z * dt * 0.55;
+        }
+        // A short amber trail makes the path readable.
+        if (trailAt <= 0 && body.velocity.lengthSquared() > 9) {
+          const trail = trailFor(body);
+          const pts = trail.getVerticesData(BABYLON.VertexBuffer.PositionKind);
+          if (pts && pts.length >= 24) {
+            for (let n = 0; n < 21; n += 3) { pts[n] = pts[n + 3]; pts[n + 1] = pts[n + 4]; pts[n + 2] = pts[n + 5]; }
+            pts[21] = pos.x; pts[22] = pos.y; pts[23] = pos.z;
+            trail.updateVerticesData(BABYLON.VertexBuffer.PositionKind, pts);
+          }
+        }
         if (pos.y <= body.rest + 0.01 && body.velocity.lengthSquared() < SETTLE) {
           body.velocity.setAll(0);
           flying.splice(i, 1);
-          // Back to the room: it can now hold other props up, or fall again if
-          // something under it goes.
+          if (body.trail) { body.trail.dispose(); body.trail = null; }
           if (destruction) destruction.hold(body.mesh, false);
         }
       }
+      if (trailAt <= 0) trailAt = 0.045;
+
+      paintHud();
     }
 
     return {
       update,
-      state: () => ({ held: held ? held.mesh.name : null, flying: flying.length }),
+      tryGrab: () => grab(true),
+      releaseHold: () => (held ? release() : false),
+      drop,
+      recall,
+      target: () => (aim ? Object.assign({}, aim) : null),
+      // Damage absorption: a carried prop soaks part of an incoming hit, then
+      // takes the damage itself. Returns how much was absorbed.
+      absorb(amount, fromPos) {
+        if (!held || !amount) return 0;
+        const bb = worldBounds(held.mesh);
+        const c = bb.centerWorld;
+        if (fromPos) {
+          const to = new BABYLON.Vector3(c.x - fromPos.x, c.y - fromPos.y, c.z - fromPos.z).normalize();
+          const f = player.state.facing;
+          const facing = new BABYLON.Vector3(Math.sin(f), 0, Math.cos(f));
+          if (BABYLON.Vector3.Dot(to, facing) < 0.15) return 0;
+        }
+        const take = Math.min(amount * 0.6, held.weight.id === "heavy" ? 60 : 34);
+        if (destruction && destruction.hurtMesh) destruction.hurtMesh(held.mesh, take * 0.12);
+        if (window.__audio && window.__audio.impact) window.__audio.impact("stone", c);
+        return take;
+      },
+      state: () => ({
+        held: held ? held.mesh.name : null,
+        weight: held ? held.weight.id : null,
+        charge: held ? held.charge : 0,
+        flying: flying.length,
+        aim: aim ? aim.label : null,
+        pulling: !!pull,
+      }),
     };
   }
 

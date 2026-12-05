@@ -110,6 +110,7 @@
     let slopeD = 0;
     let camShake = 0;
     let speedScale = 1;   // shield-core move modifier (Bastion is heavy)
+    let carryScale = 1;   // telekinesis: a heavy prop slows the walk
     // Reaction state, shared by any hit source (rifle, shard, blast).
     let stumbleRoll = 0;
     let stumblePitch = 0;
@@ -401,7 +402,7 @@
       // Uphill costs speed, downhill is a little quicker. Climb comes from
       // real motion over a short distance, so no stair metadata is needed.
       const terrain = 1 - SLOPE_SLOW * clamp(state.climb, 0, 1) - DOWNHILL_SLOW * clamp(-state.climb, 0, 1);
-      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * ctrl;
+      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * carryScale * ctrl;
       const wanted = wish.scale(targetSpeed);
 
       // Power slide: dropping into it keeps the sprint's momentum and adds a
@@ -773,6 +774,7 @@
 
     return {
       state, update, reset, input, setAim, setInspect, setCamera, nextCamera, swapShoulder, setSpeedScale, stagger, collapse,
+      setCarryScale: (v) => { const n = Number(v); if (Number.isFinite(n)) carryScale = Math.max(0.4, Math.min(1.2, n)); return carryScale; },
       // Right-stick look: dx/dy are -1..1, scaled by dt so pad and mouse aim
       // feel the same regardless of frame rate.
       look: (dx, dy, dt) => {

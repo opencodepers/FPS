@@ -555,7 +555,10 @@
       if (window.__audio && amount > 0) window.__audio.hurt();
       // A deployed barrier soaks a little over half of incoming damage.
       const barrier = window.__gadgets && window.__gadgets.state().barrier > 0;
-      const dealt = barrier ? amount * 0.45 : amount;
+      // A carried prop is portable cover: it eats part of the hit and takes the
+      // damage itself, so holding one has a cost.
+      const carried = window.__grab && window.__grab.absorb ? window.__grab.absorb(barrier ? amount * 0.45 : amount, fromPos) : 0;
+      const dealt = Math.max(0, (barrier ? amount * 0.45 : amount) - carried);
       const out = S.damage(playerFighter, dealt, { direct: true });
       if (shooterFighter && out.absorbed > 0) S.leech(shooterFighter, out.absorbed);
       // Directional tell: which way the damage came from, in screen space.
@@ -959,7 +962,19 @@
       bot.crystal.setEnabled(bot.fighter.shards > 0);
       if (bot.fighter.shards > 0) bot.crystal.rotation.y += dt * 2.4;
 
-      // Fire.
+      // Fire. In a props-only mode the bots close and shove instead: no guns
+      // exist, so standing at range would leave them inert.
+      if (MODE && MODE.rules.propsOnly) {
+        bot.tkCd = (bot.tkCd == null ? 1 + Math.random() : bot.tkCd) - dt;
+        if (dist < 2.4 && bot.tkCd <= 0) {
+          bot.tkCd = 1.1;
+          if (best.player) {
+            hurtPlayer(13, bot.fighter, new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1.2, bot.pos.z));
+            showToast("SHATTERED");
+          }
+        }
+        return;
+      }
       bot.fireTimer -= dt;
       if (bot.fireTimer > 0 || dist > BOT_RANGE) return;
       const role = window.SP_AI_ROLES ? window.SP_AI_ROLES[bot.role] || window.SP_AI_ROLES.support : null;
@@ -1102,6 +1117,10 @@
     // from js/destruction.js when a carried prop is flying fast enough to matter.
     function propHit(pos, radius, damage, dir) {
       if (!started || !pos) return null;
+      // Your own throw can clip you, but only for a third of its bite: a prop
+      // is a weapon, not a way to face-tank.
+      const selfD = Math.hypot(player.state.pos.x - pos.x, player.state.pos.y + 1 - pos.y, player.state.pos.z - pos.z);
+      if (selfD < Math.max(0.8, radius || 1.3)) hurtPlayer(Math.round((damage || 24) * 0.3), null, pos);
       let best = null;
       let bestD = Math.max(0.7, radius || 1.3);
       for (const bot of bots) {
@@ -1111,14 +1130,27 @@
       }
       if (!best) return null;
       if (best.team === TEAM_A) return { friendly: true };
-      const out = S.damage(best.fighter, Math.round(damage || 24), { direct: true });
+      // A prop is the fastest way through a shield: double bite while one is up.
+      const weak = best.fighter.hp / best.fighter.maxHp <= 0.3;
+      const raw = Math.round((damage || 24) * (best.fighter.shield > 0 ? 1.8 : 1));
+      const out = S.damage(best.fighter, raw, { direct: true });
       if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
       best.flinch = Math.max(best.flinch || 0, 0.3);
       best.hitGlow = Math.max(best.hitGlow || 0, 0.22);
       best.stumble = Math.min(1.2, (best.stumble || 0) + 0.7);
       if (out.killed) {
-        creditKill(best, TEAM_A, "YOU");
+        // Gun Game's prop rung is cleared by a prop kill.
+        if (MODE && MODE.id === "gunGame" && MODE.gun && MODE.gun() === "prop" && MODE.advance) {
+          MODE.advance("prop");
+          showToast("PROP RUNG CLEARED");
+        }
+        // A prop kill pays a Shard and gives a quarter of the ability back.
+        playerFighter.shards += 1;
+        if (window.__gadgets && window.__gadgets.refund) window.__gadgets.refund(0.25);
+        creditKill(best, TEAM_A, "YOU", dir || null, { weapon: "TK" });
         if (best.fall && dir) killDir(best, dir);
+        // Pinning a wounded fighter with a prop counts as a finisher.
+        if (weak) showToast("PROP FINISHER");
       }
       paintHud();
       return out;
@@ -1202,8 +1234,11 @@
         const mate = bots.find((b) => b.alive && !b.benched && b.team === TEAM_A
           && Math.hypot(b.pos.x - player.state.pos.x, b.pos.z - player.state.pos.z) < 3.2);
         if (mate) {
-          reviveAcc += dt;
-          if (fxUi.revive) { fxUi.revive.hidden = false; fxUi.revive.textContent = "REVIVING " + Math.min(100, Math.round((reviveAcc / 2.2) * 100)) + "%"; }
+          // A prop dropped beside the body is cover: the revive runs faster.
+          const cover = window.__destruction && window.__destruction.propNear
+            ? window.__destruction.propNear(player.state.pos, 2.6) : false;
+          reviveAcc += dt * (cover ? 1.4 : 1);
+          if (fxUi.revive) { fxUi.revive.hidden = false; fxUi.revive.textContent = "REVIVING " + Math.min(100, Math.round((reviveAcc / 2.2) * 100)) + "%" + (cover ? " \u00b7 COVER" : ""); }
           if (reviveAcc >= 2.2) { revivePlayer(); if (fxUi.revive) fxUi.revive.hidden = true; }
         } else {
           reviveAcc = 0;
@@ -1547,7 +1582,8 @@
       if (MODE.rules.objective) {
         caseMesh = BABYLON.MeshBuilder.CreateBox("extractCase", { width: 0.55, height: 0.4, depth: 0.35 }, scene);
         caseMesh.position.set(0, 0.5, 0);
-        caseMesh.isPickable = false;
+        // The case is liftable: yank it off the carrier.
+        caseMesh.isPickable = true;
         caseMesh.material = teamMaterial("extractCaseMat", "#f4d77a");
       }
     }
@@ -1626,6 +1662,11 @@
           bot.flinch = Math.max(bot.flinch || 0, 0.3);
         }
       }
+      // An EMP charges nearby metal: the next prop thrown from that pocket hits
+      // harder for a few seconds.
+      if (o.shield && window.__destruction && window.__destruction.chargeProps) {
+        window.__destruction.chargeProps(pos, radius, 4);
+      }
       paintHud();
       return touched;
     }
@@ -1645,6 +1686,37 @@
       gadgetBlast, finisher, boostPlayer, pulse, toggleStats,
       playerHitRemote, playerShardHitRemote, hurtFromNet, setHumans, explode, propHit, killDir, setDrag,
       interact, healPlayer,
+      // Mode rules, read by the telekinesis layer for gravity and tuning.
+      mode: () => (MODE && MODE.rules ? MODE.rules : null),
+      // Gun Game: while the ladder sits on the prop rung, guns are dead weight.
+      propRung: () => !!(MODE && MODE.id === "gunGame" && MODE.gun && MODE.gun() === "prop"),
+      // Telekinetic flag steal: R at the enemy flag from ten metres away pulls
+      // it straight to the carrier instead of walking onto it.
+      yankFlag: () => {
+        if (!started || !flags || carrying) return false;
+        const p = player.state.pos;
+        if (!flags.b.root.isEnabled()) return false;
+        if (flatDist(p, flags.b.root.position) > 10) return false;
+        flags.b.root.setEnabled(false);
+        carrying = true;
+        showToast("FLAG PULLED");
+        return true;
+      },
+      // Battle Royale opens as a props-only minute.
+      scavenging: () => !!(MODE && MODE.rules.scavenger && clock < MODE.rules.scavenger),
+      // A loud throw turns nearby bots toward it.
+      hear: (pos, radius) => {
+        if (!started || !pos) return 0;
+        let n = 0;
+        for (const bot of bots) {
+          if (!bot.alive || bot.benched) continue;
+          if (BABYLON.Vector3.Distance(bot.pos, pos) > (radius || 16)) continue;
+          bot.yaw = Math.atan2(pos.x - bot.pos.x, pos.z - bot.pos.z);
+          bot.fireTimer = Math.min(Number.isFinite(bot.fireTimer) ? bot.fireTimer : 1, 0.35);
+          n++;
+        }
+        return n;
+      },
       setRounds: (n) => {
         const v = Math.round(Number(n));
         if (!Number.isFinite(v) || v <= 0) return;

@@ -28,6 +28,8 @@
     wood: "impact_wood",
     sand: "impact_sand",
     body: "impact_stone",
+    wall: "impact_stone",
+    glass: "impact_metal",
   };
   // Concrete / wood / sand reuse the footstep groups.
   const STEP_SAMPLE = {
@@ -401,8 +403,73 @@
       tone({ type: "triangle", f0: 1320, f1: 420, dur: 0.26, gain: 0.16 });
     }
 
+    // ---- telekinesis -----------------------------------------------------
+    // A low hum while a prop is held: the weight sets the pitch, so a crate and
+    // a desk are heard before they are seen. One oscillator, faded in and out.
+    let carry = null;
+    function carryStart(kind) {
+      if (!ctx || muted) return false;
+      carryStop();
+      const hz = kind === "heavy" ? 46 : kind === "light" ? 88 : 64;
+      const o = ctx.createOscillator();
+      o.type = "sawtooth";
+      o.frequency.value = hz;
+      const f = ctx.createBiquadFilter();
+      f.type = "lowpass";
+      f.frequency.value = 300;
+      f.Q.value = 3.5;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, ctx.currentTime);
+      g.gain.linearRampToValueAtTime(0.045, ctx.currentTime + 0.12);
+      o.connect(f);
+      f.connect(g);
+      g.connect(sfxBus || master);
+      o.start();
+      carry = { o, f, g };
+      return true;
+    }
+
+    function carryStop() {
+      if (!carry) return false;
+      const c = carry;
+      carry = null;
+      try {
+        c.g.gain.cancelScheduledValues(ctx.currentTime);
+        c.g.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.04);
+        c.o.stop(ctx.currentTime + 0.18);
+      } catch (e) { /* already stopped */ }
+      return true;
+    }
+
+    // The throw itself: a short air cut, heavier for a heavy prop.
+    function throwProp(kind, pos) {
+      if (!ctx || muted) return false;
+      const heavy = kind === "heavy";
+      noise({ pos, dur: heavy ? 0.26 : 0.18, type: "bandpass", f0: heavy ? 900 : 1600, f1: 220, q: 1.4, gain: heavy ? 0.4 : 0.3, attack: 0.01 });
+      if (heavy) tone({ pos, type: "sine", f0: 120, f1: 48, dur: 0.22, gain: 0.22 });
+      return true;
+    }
+
+    function whoosh(pos) {
+      if (!ctx || muted) return false;
+      noise({ pos, dur: 0.22, type: "bandpass", f0: 2200, f1: 300, q: 1.6, gain: 0.28, attack: 0.01 });
+      return true;
+    }
+
+    // A thrown prop landing: a body weight under the material sample. `body`
+    // means it hit a fighter, so it also gets the flesh confirm.
+    function propThump(kind, pos) {
+      if (!ctx || muted) return false;
+      if (kind === "body") hit("normal");
+      else if (kind) impact(kind, pos);
+      noise({ pos, dur: 0.18, type: "lowpass", f0: 340, f1: 90, q: 0.8, gain: 0.5 });
+      tone({ pos, type: "sine", f0: 96, f1: 36, dur: 0.24, gain: 0.32 });
+      return true;
+    }
+
     function setMuted(on) {
       muted = !!on;
+      if (muted) carryStop();
       if (master) master.gain.value = muted ? 0 : volume;
       if (volume > 0 && musicVolume > 0) startMusic();
     }
@@ -501,6 +568,7 @@
       shot, knife, throwNade, bounce, explosion, whiz, impact, hit, shatter,
       reload, reloadFor, switchTo, step, hurt, dissolve,
       confirm, elim, lowHp, shieldBreak,
+      carryStart, carryStop, propThump, throwProp, whoosh,
       setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume, setSpace,
       get space() { return spaceKind; },
       get volume() { return volume; },

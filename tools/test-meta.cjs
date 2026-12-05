@@ -26,7 +26,7 @@ const memory = () => {
 };
 
 // ---- modes ---------------------------------------------------------------
-check(Object.keys(window.SP_MODES).length === 9, "nine modes are defined");
+check(Object.keys(window.SP_MODES).length === 10, "ten modes are defined");
 check(window.SP_MODES.br.respawn === Infinity, "battle royale has no respawns");
 check(window.SP_MODES.training.dummies === true, "training has dummies");
 check(window.SP_MODE_ORDER[0] === "tdm", "team deathmatch is the default mode");

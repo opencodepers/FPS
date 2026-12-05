@@ -166,6 +166,8 @@
   // the HUD opacity. apply() is safe before the player exists.
   const settings = window.createSettings ? window.createSettings() : null;
   window.__settings = settings;
+  // Telekinesis career counters, scoped to the active profile.
+  window.__tkStats = window.createTKStats ? window.createTKStats() : null;
   if (settings) settings.apply();
 
   // Combat feedback and the reticle read the same settings store; both paint
@@ -214,6 +216,10 @@
   const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
   const mapName = MAPS[wanted] ? wanted : (MAPS.office ? "office" : "arena");
   arena = MAPS[mapName].build(scene, { fx, audio });
+  // Barrels, extinguishers and hanging lamps: the props telekinesis needs.
+  if (window.spAddTKProps) {
+    try { window.spAddTKProps(scene, arena); } catch (e) { console.warn("tk props", e); }
+  }
   applyCinema(quality ? quality.state().profile : "balanced");
   window.__map = mapName;
   // Anything that needs to know where the sea surface is (bullet splashes) reads
@@ -734,6 +740,7 @@
   let aiming = false;
   let padAim = false;
   let padFire = false;
+  let padGrab = false;
   let padWas = null;
   const padStatusEl = document.getElementById("pad-status");
   let padStatusTimer = 0;
@@ -803,7 +810,12 @@
         if (pad.edges.jump) jumpQueued = true;
         if (pad.edges.stats && battle) battle.toggleStats();
         if (pad.edges.finisher && battle && battle.finisher) battle.finisher();
-        if (pad.edges.interact && battle) battle.interact();
+        // Right-stick click is contextual: a prop in reach is carried, anything
+        // else is the old drag / pickup. Hold it to carry, release to throw.
+        if (pad.edges.interact) {
+          const took = grab ? grab.tryGrab() : false;
+          if (!took && battle) battle.interact();
+        }
         if (weapon) {
           for (let i = 0; i < 4; i++) if (pad.edges["slot" + (i + 1)]) weapon.selectSlot(i);
           if (pad.edges.grenade) weapon.cycleGrenadePayload();
@@ -817,6 +829,8 @@
       // Unplugging while the trigger is down must not leave it held.
       if (!padOn && padFire && weapon) weapon.setTrigger(false);
       padFire = padOn && pad.held.fire;
+      if (grab && padGrab && !(padOn && pad.held.interact)) grab.releaseHold();
+      padGrab = padOn && pad.held.interact;
       const padMoveX = padOn ? pad.move.x : 0;
       const padMoveY = padOn ? -pad.move.y : 0;
       const cmd = {

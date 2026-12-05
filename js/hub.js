@@ -54,6 +54,30 @@
     const body = root.querySelector("#hub-body");
     const title = root.querySelector("#hub-title");
 
+    // Telekinesis: the second career, read from js/tk-stats.js.
+    function tkBlock() {
+      const tk = window.__tkStats;
+      if (!tk) return "";
+      const t = tk.line();
+      const rows = t.challenges.map((c) =>
+        '<li class="' + (c.done ? "on" : "") + '"><b>' + esc(c.label) + "</b>" +
+        (c.done ? "<em>DONE</em>" : "<em>" + c.progress + "/" + c.goal + "</em>") + "</li>").join("");
+      const mast = t.mastery.map((m) =>
+        "<li><b>" + esc(m.label) + "</b><span>LV " + m.level + " \u00b7 " + m.xp + " XP</span></li>").join("");
+      return '<div class="set-group"><h3>TELEKINESIS</h3><div class="hub-cols"><div><ul class="hub-kv">' +
+        "<li><b>PROPS THROWN</b><span>" + t.thrown + "</span></li>" +
+        "<li><b>PROP KILLS</b><span>" + t.kills + "</span></li>" +
+        "<li><b>CAUGHT</b><span>" + t.catches + "</span></li>" +
+        "<li><b>THINGS BROKEN</b><span>" + t.breaks + "</span></li>" +
+        "<li><b>FAVOURITE</b><span>" + esc(t.favourite || "\u2014") + "</span></li>" +
+        "<li><b>BEST THROW</b><span>" + Math.round(t.bestPower * 100) + "% " + esc(t.bestLabel || "") + "</span></li>" +
+        "<li><b>TK GALLERY</b><span>" + (t.galleryBest || 0) + " PTS</span></li>" +
+        "<li><b>RANKED BADGE</b><span>" + (t.badge ? "KINETIC" : "LOCKED") + "</span></li>" +
+        "<li><b>SEASON TIER</b><span>" + t.seasonTier + "</span></li>" +
+        '</ul></div><div><h4 class="set-sub">TODAY</h4><ul class="hub-rows">' + (rows || "<li><span>NONE</span></li>") +
+        '</ul><h4 class="set-sub">PROP MASTERY</h4><ul class="hub-kv">' + mast + "</ul></div></div></div>";
+    }
+
     function careerView() {
       if (!progress) return "<p class=\"hub-empty\">NO CAREER DATA</p>";
       const c = progress.line();
@@ -79,7 +103,7 @@
         "<li><b>DAILY</b><span>" + esc(c.daily.label) + " · " + c.daily.progress + "/" + c.daily.goal + "</span></li>" +
         '</ul><h3>MASTERY</h3><ul class="hub-kv">' + mastery + "</ul></div>" +
         "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul>" + milestoneBlock() + "</div></div>" +
-        weeklyBlock()
+        tkBlock() + weeklyBlock()
       );
     }
 
@@ -381,7 +405,7 @@
       if (key === "lowHealthAt") return Math.round(v * 100) + "% HP";
       if (/^(cxDot|cxLength|cxThickness|cxGap|cxOutline)$/.test(key)) return Math.round(v) + "px";
       if (/^(hitScale|dmgScale|cxAdsScale|hudScale|cxSpread)$/.test(key)) return Number(v).toFixed(2) + "x";
-      if (key === "sensitivity" || key === "adsSensitivity" || key === "padSensitivity") return Number(v).toFixed(2) + "x";
+      if (key === "sensitivity" || key === "adsSensitivity" || key === "padSensitivity" || key === "carrySensitivity") return Number(v).toFixed(2) + "x";
       if (key === "padDeadzone" || key === "padTrigger") return Number(v).toFixed(2);
       return Math.round(v * 100) + "%";
     }
@@ -422,8 +446,20 @@
           "</div>" +
           '<div class="set-group"><h3>MOVEMENT</h3>' +
             row("Slide", "Sprint above 4.6 m/s and press Slide. It keeps your momentum for 0.9 s, can be steered, and jumping out of it gives a crouched takeoff.") +
-            row("Carry", "Hold R while looking at a prop to pick it up; release to drop or fling. That one is fixed, not remappable.") +
+            row("Carry", "Hold R while looking at a prop to pick it up; release to fling. The tag under the reticle names the prop and its weight.") +
             row("Aim", "Raise the weapon before firing on the move: the aim clip is what keeps the rifle pointed where the reticle is.") +
+          "</div>" +
+          '<div class="set-group"><h3>TELEKINESIS</h3>' +
+            row("Grab", "Look at a prop and hold R. One prop at a time; crates and chairs carry at a walk, desks and panels are heavy and land short.") +
+            row("Throw", "Release R. Holding longer charges the throw: the bar above your feet fills, and a full throw flies about twice as fast as a tap.") +
+            row("Weight", "Light props fly furthest and hum highest. Heavy props fly slower, hit harder and rumble the pad more.") +
+            row("Controllers", "On a pad, click and hold the right stick to grab, release to throw. On a touch screen, hold the GRAB button.") +
+            row("Feedback", "A thrown prop that lands on a fighter gets its own marker, and the sound follows the material it hit.") +
+            row("Props", "Barrels explode when they break. Extinguishers make smoke. The hanging lamps come off the ceiling.") +
+            row("Pickups", "Press R at nothing next to a medkit, ammo crate or dropped rifle and it is pulled in and used.") +
+            row("SHATTER", "A props-only mode: no guns, heavy throws, and bots that close in to shove. Barrels decide rounds.") +
+            row("Range", "Three target plates sit behind the spawn. Knock them down with a thrown crate to learn the arc.") +
+            row("Flag", "In CTF, aim at the enemy flag from ten metres and press R to pull it to you.") +
           "</div>" +
           '<div class="set-group"><h3>SETTINGS, DECODED</h3>' +
             row("Field of view", "Horizontal degrees. Higher sees more of the room and shrinks targets; lower is tighter.") +
@@ -489,6 +525,7 @@
           toggle("hitHeadMarker", "SEPARATE HEADSHOT MARKER") +
           toggle("hitElimMarker", "SEPARATE ELIMINATION MARKER") +
           toggle("hitSound", "HIT CONFIRMATION SOUND") +
+          toggle("propMarkers", "PROP IMPACT MARKER") +
           range("hitScale", "MARKER SIZE") +
           range("hitRotation", "MARKER ROTATION") +
           range("hitDuration", "MARKER DURATION") +
@@ -550,6 +587,7 @@
           range("hudOpacity", "HUD OPACITY") +
           range("hudScale", "HUD SCALE") +
           toggle("minimap", "MINIMAP") +
+          toggle("tkHud", "TELEKINESIS HUD") +
           "</div>" +
           '<p class="hub-note">HUD scale and opacity apply to the match HUD. The menu always stays legible.</p>';
       }
@@ -584,7 +622,12 @@
           range("padSensitivity", "STICK SENSITIVITY") +
           range("padDeadzone", "STICK DEADZONE") +
           range("padTrigger", "TRIGGER THRESHOLD") +
-          '<p class="hub-note">A JUMP \u00b7 B SLIDE \u00b7 X ABILITY \u00b7 Y GRENADE \u00b7 LB SHARD \u00b7 RB FINISHER \u00b7 RT FIRE \u00b7 LT AIM \u00b7 STICKS MOVE/LOOK \u00b7 D-PAD SLOTS \u00b7 BACK STATS.</p></div>';
+          '<p class="hub-note">A JUMP \u00b7 B SLIDE \u00b7 X ABILITY \u00b7 Y GRENADE \u00b7 LB SHARD \u00b7 RB FINISHER \u00b7 R3 GRAB (HOLD) \u00b7 RT FIRE \u00b7 LT AIM \u00b7 STICKS MOVE/LOOK \u00b7 D-PAD SLOTS \u00b7 BACK STATS.</p></div>' +
+          '<div class="set-group"><h3>TELEKINESIS</h3>' +
+          range("carrySensitivity", "CARRY SENSITIVITY") +
+          toggle("grabToggle", "PRESS TO GRAB (NOT HOLD)") +
+          toggle("carrySway", "CARRY SWAY") +
+          '<p class="hub-note">Carry sensitivity is a multiplier on your look speed while a prop is held. With press-to-grab on, R picks the prop up and R again throws it.</p></div>';
       }
 
       const page = setTab === "video" ? videoView()

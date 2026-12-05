@@ -29,6 +29,7 @@
     { id: "vertical", slot: "grip", name: "VERTICAL GRIP", weapons: ["ar", "smg", "shotgun"], mods: { recoil: 0.88, ads: 1.04 } },
     { id: "angled", slot: "grip", name: "ANGLED GRIP", weapons: ["ar", "smg", "pistol"], mods: { recoil: 0.94, ads: 0.94 } },
     { id: "laser", slot: "grip", name: "LASER", weapons: ["ar", "smg", "shotgun", "pistol"], mods: { spread: 0.8, visible: 1 } },
+    { id: "kinetic", slot: "grip", name: "KINETIC GRIP", weapons: ["ar", "smg", "pistol"], mods: { recoil: 0.96 }, tk: { reach: 1.08, throw: 1.08 } },
 
     { id: "light_stock", slot: "stock", name: "LIGHT STOCK", weapons: ["ar", "smg", "sniper"], mods: { sprint: -0.04, recoil: 1.06, move: 1.03 } },
     { id: "heavy_stock", slot: "stock", name: "HEAVY STOCK", weapons: ["ar", "shotgun", "sniper"], mods: { recoil: 0.84, sprint: 0.05, move: 0.98 } },
@@ -48,7 +49,9 @@
 
   // Fold the equipped attachments into one handling sheet. Handling comes from
   // js/handling.js so there is exactly one base table in the project.
-  function statsFor(weapon, equipped) {
+      function statsFor(weapon, equipped) {
+      // js/grab.js reads this: a kinetic grip reaches further and throws harder.
+      window.__tkGrip = !!(equipped && equipped.grip === "kinetic");
     const h = window.spHandling;
     const base = h ? h.sheet(weapon) : null;
     if (!base) return null;

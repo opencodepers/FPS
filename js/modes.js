@@ -15,8 +15,8 @@
     },
     gunGame: {
       id: "gunGame", name: "GUN GAME", short: "GUN", teams: true,
-      respawn: 3, target: 8, rounds: 1, ladder: ["pistol", "rifle", "shotgun", "sniper", "knife"],
-      desc: "Every kill upgrades your weapon. Knife kills finish it.",
+      respawn: 3, target: 8, rounds: 1, ladder: ["pistol", "rifle", "shotgun", "prop", "sniper", "knife"],
+      desc: "Every kill upgrades your weapon. The prop rung is cleared with a throw.",
     },
     ctf: {
       id: "ctf", name: "CAPTURE THE FLAG", short: "CTF", teams: true,
@@ -30,8 +30,13 @@
     },
     ranked: {
       id: "ranked", name: "RANKED", short: "RANK", teams: true,
-      respawn: 5, target: 10, rounds: 3, rated: true,
-      desc: "Team deathmatch with a rating on the line.",
+      respawn: 5, target: 10, rounds: 3, rated: true, tk: 0.75,
+      desc: "Team deathmatch with a rating on the line. Props do 25% less.",
+    },
+    shatter: {
+      id: "shatter", name: "SHATTER", short: "TK", teams: false,
+      respawn: 4, target: 12, rounds: 1, propsOnly: true, tk: 1.35,
+      desc: "No guns. Throw the room at everyone.",
     },
     ltm: {
       id: "ltm", name: "LOW GRAVITY", short: "LTM", teams: true,
@@ -45,13 +50,13 @@
     },
     br: {
       id: "br", name: "BATTLE ROYALE", short: "BR", teams: false,
-      respawn: Infinity, target: 5, rounds: 1, zone: { start: 46, end: 9, rate: 0.5 },
-      desc: "No respawns. The ring closes. Last one standing.",
+      respawn: Infinity, target: 5, rounds: 1, zone: { start: 46, end: 9, rate: 0.5 }, scavenger: 60,
+      desc: "No respawns. The ring closes. The first minute is props only.",
     },
   };
 
   // Wired modes first; CTF and Extraction ship as rules only for now.
-  const ORDER = ["tdm", "ffa", "gunGame", "ranked", "ltm", "training", "br", "ctf", "extraction"];
+  const ORDER = ["tdm", "ffa", "gunGame", "shatter", "ranked", "ltm", "training", "br", "ctf", "extraction"];
 
   function rulesOf(id) {
     return MODES[id] || MODES.tdm;
@@ -88,21 +93,26 @@
       return { score: s.score[team], done };
     }
 
+    // Move the ladder on when the current rung is cleared. Separate from the
+    // score, so a prop kill that already scored does not score twice.
+    function advance(weapon) {
+      if (!rules.ladder) return { gun: s.gun, upgraded: false, index: s.gunIndex };
+      const idx = rules.ladder.indexOf(weapon);
+      if (idx < 0 || idx !== s.gunIndex || s.gunIndex >= rules.ladder.length - 1) {
+        return { gun: s.gun, upgraded: false, index: s.gunIndex };
+      }
+      s.gunIndex += 1;
+      s.gun = rules.ladder[s.gunIndex];
+      return { gun: s.gun, upgraded: true, index: s.gunIndex };
+    }
+
     // A player elimination: also drives the gun-game ladder.
     function playerKill(weapon) {
       if (rules.dummies || s.over) return { gun: s.gun, upgraded: false };
       s.playerScore += 1;
-      let upgraded = false;
-      if (rules.ladder) {
-        const idx = rules.ladder.indexOf(weapon);
-        if (idx >= 0 && idx === s.gunIndex && s.gunIndex < rules.ladder.length - 1) {
-          s.gunIndex += 1;
-          s.gun = rules.ladder[s.gunIndex];
-          upgraded = true;
-        }
-      }
+      const up = advance(weapon);
       scoreTeam(0, 1);
-      return { gun: s.gun, upgraded, index: s.gunIndex };
+      return { gun: up.gun, upgraded: up.upgraded, index: up.index };
     }
 
     // Called every frame by the battle loop. Returns effects it must apply.
@@ -155,7 +165,7 @@
       id: rules.id,
       rules,
       state: () => JSON.parse(JSON.stringify(s)),
-      playerKill, scoreTeam, tick, capture, setObjectiveHolder, lastStanding,
+      playerKill, advance, scoreTeam, tick, capture, setObjectiveHolder, lastStanding,
       gun: () => s.gun,
       score: () => s.score.slice(),
     };

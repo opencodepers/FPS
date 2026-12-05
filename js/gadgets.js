@@ -76,6 +76,14 @@
       return blind;
     }
 
+    // A prop kill pays part of the ability back. Never below zero, so the
+    // next use still has to be earned by the clock.
+    function refund(pct) {
+      const a = ability();
+      cooldown = Math.max(0, cooldown - a.cooldown * (pct == null ? 0.25 : pct));
+      return cooldown;
+    }
+
     function tick(dt) {
       if (cooldown > 0) cooldown = Math.max(0, cooldown - dt);
       if (barrier > 0) barrier = Math.max(0, barrier - dt);
@@ -88,6 +96,7 @@
     return {
       grenades: () => GRENADES.slice(),
       abilities: () => Object.values(ABILITIES),
+      refund,
       grenade, cycleGrenade, selectGrenade,
       ability, setAbility, useAbility,
       addSuppression, flash, tick,

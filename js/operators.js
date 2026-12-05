@@ -10,31 +10,37 @@
     {
       id: "aegis", name: "AEGIS", role: "ANCHOR", unlock: 1,
       mods: { shield: 1.15, speed: 0.96, reload: 1, damage: 1 },
+      tk: { reach: 1.05, throw: 0.95, power: 1.1, carry: 0.9 },
       blurb: "Thicker core, slower feet. Holds a lane.",
     },
     {
       id: "kestrel", name: "KESTREL", role: "SCOUT", unlock: 3,
       mods: { shield: 0.92, speed: 1.07, reload: 1.05, damage: 1 },
+      tk: { reach: 1.1, throw: 1.12, power: 0.9, carry: 1.15 },
       blurb: "Fast, light shield, quick hands.",
     },
     {
       id: "vane", name: "VANE", role: "BREACHER", unlock: 5,
       mods: { shield: 1, speed: 1, reload: 0.92, damage: 1.05 },
+      tk: { reach: 1, throw: 1, power: 1.2, carry: 1 },
       blurb: "Hits harder, reloads slower.",
     },
     {
       id: "nomad", name: "NOMAD", role: "SUPPORT", unlock: 7,
       mods: { shield: 1.05, speed: 1.02, reload: 1.12, damage: 0.98 },
+      tk: { reach: 1.12, throw: 1, power: 1, carry: 1.08 },
       blurb: "Balanced, keeps the squad topped up.",
     },
     {
       id: "halcyon", name: "HALCYON", role: "GHOST", unlock: 10,
       mods: { shield: 0.88, speed: 1.12, reload: 1.08, damage: 1.02 },
+      tk: { reach: 1.15, throw: 1.15, power: 0.85, carry: 1.2 },
       blurb: "Glass cannon. Never where you aimed.",
     },
     {
       id: "obsidian", name: "OBSIDIAN", role: "JUGGERNAUT", unlock: 15,
       mods: { shield: 1.30, speed: 0.90, reload: 0.95, damage: 1 },
+      tk: { reach: 0.95, throw: 0.9, power: 1.35, carry: 0.82 },
       blurb: "A wall with legs.",
     },
   ];
@@ -139,10 +145,13 @@
     }
 
     // Operator + set modifiers, multiplied into the core and weapon rules.
+    // The tk block is read by js/grab.js: reach, throw speed, impact and carry
+    // speed all shift per operator, so the pick changes how telekinesis feels.
     function mods() {
-      const base = { shield: 1, speed: 1, reload: 1, damage: 1 };
+      const base = { shield: 1, speed: 1, reload: 1, damage: 1, tk: { reach: 1, throw: 1, power: 1, carry: 1 } };
       const op = operator();
       const m = Object.assign(base, op.mods || {});
+      m.tk = Object.assign({ reach: 1, throw: 1, power: 1, carry: 1 }, op.tk || {});
       const c = collection();
       if (c) {
         if (c.id === "foundry") m.reload *= 0.96;

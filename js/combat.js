@@ -16,6 +16,7 @@
     const cfg = s || {};
     if (hit.kill && cfg.hitElimMarker !== false) return "elim";
     if (hit.head && cfg.hitHeadMarker !== false) return "crit";
+    if (hit.prop) return "prop";
     if (hit.shield) return "shield";
     return "normal";
   }

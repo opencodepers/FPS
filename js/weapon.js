@@ -338,7 +338,9 @@
     for (let i = 0; i < NADES; i++) {
       const mesh = BABYLON.MeshBuilder.CreateSphere("nade" + i, { diameter: 0.17, segments: 8 }, scene);
       mesh.material = nadeMat;
-      mesh.isPickable = false;
+      // A live grenade can be picked out of the air and sent back.
+      mesh.isPickable = true;
+      mesh.metadata = { tkNade: i, tkTag: "LIVE" };
       mesh.setEnabled(false);
       nades.push({ mesh, live: false, fuse: 0, blink: 0, vel: new BABYLON.Vector3() });
     }
@@ -435,6 +437,26 @@
     }
 
     function queueShard() { shardQueued = true; }
+
+    // Callbacks the telekinesis layer uses: a prop kill pays part of the
+    // ability back, and a thrown prop can smother a live grenade.
+    function refundAbility() {
+      return !!(window.__gadgets && window.__gadgets.refund && window.__gadgets.refund(0.25));
+    }
+    function smother(at, radius) {
+      if (!at) return 0;
+      let n = 0;
+      const r = radius == null ? 2.6 : radius;
+      for (const g of nades) {
+        if (!g.live) continue;
+        if (BABYLON.Vector3.Distance(g.mesh.position, at) > r) continue;
+        g.live = false;
+        g.mesh.setEnabled(false);
+        n++;    
+      }
+      if (n && window.__audio && window.__audio.bounce) window.__audio.bounce(at);
+      return n;
+    }
 
     // Inspect: show the weapon off. The prop does the turn for the pistol, the
     // knife and the grenade; for the rifle the controller orbits the camera to
@@ -656,9 +678,30 @@
       bloom = Math.max(bloom, 5);
     }
 
+    // A carried grenade has its fuse held: it is yours until you send it back.
+    function grabNade(mesh) {
+      const g = nades.find((n) => n.mesh === mesh);
+      if (!g || !g.live) return false;
+      g.grabbed = true;
+      return true;
+    }
+
+    function rethrowNade(mesh, dir) {
+      const g = nades.find((n) => n.mesh === mesh);
+      if (!g) return false;
+      g.grabbed = false;
+      g.live = true;
+      g.fuse = Math.max(0.7, g.fuse || 0.7);
+      g.vel.copyFrom(dir.scale(12));
+      g.vel.y += 1.4;
+      g.mesh.setEnabled(true);
+      if (audio) audio.throwNade(g.mesh.position);
+      return true;
+    }
+
     function updateNades(dt) {
       for (const g of nades) {
-        if (!g.live) continue;
+        if (!g.live || g.grabbed) continue;
         g.fuse -= dt;
         g.vel.y -= 18 * dt;
         const p = g.mesh.position;
@@ -799,6 +842,11 @@
     window.__gunGame = gunGameStep;
 
     function fire() {
+      if (window.__tkHeavy) return;
+      const tkRules = battle && battle.mode ? battle.mode() : null;
+      if (tkRules && tkRules.propsOnly) return;
+      if (battle && battle.scavenging && battle.scavenging()) return;
+      if (battle && battle.propRung && battle.propRung()) return;
       if (inspectT > 0) return;
       const def = SLOT_DEFS[slot];
       if (def.key === "grenade") { throwGrenade(); return; }
@@ -1156,7 +1204,7 @@
       setTrigger: (on) => { trigger = !!on; },
       queueFire: () => { fireQueued = true; },
       selectSlot: (i) => switchSlot(Number(i) || 0),
-      cycleGrenadePayload, useAbility, queueShard, inspect: startInspect,
+      cycleGrenadePayload, useAbility, queueShard, refundAbility, smother, grabNade, rethrowNade, inspect: startInspect,
       // Read-only snapshot; the battle HUD calls it from hit and death paths.
       state: () => ({ slot: SLOT_DEFS[slot].key, ammo, ammoText: SLOT_DEFS[slot].key === "knife" ? "inf" : ammo, reloadTimer, shots, hits, rifleUp, shake, queued: fireQueued, grenades: ammoLeft[3], live: nades.filter((g) => g.live).length, shards: battle ? battle.playerShardReady() : 0, down: dummies.filter((d) => d.t >= 0).length,
         identity: identityOf(slot), spray, sprintFor: +sprintFor.toFixed(2), reloadTactical: ammo > 0 && SLOT_DEFS[slot].reload > 0,

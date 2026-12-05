@@ -32,6 +32,10 @@
     const colliders = opts.colliders || [];
     let battle = null;
 
+    // Told when a thrown prop lands on something, so grab.js can answer with a
+    // marker and a material sound.
+    let hitHook = null;
+
     const props = [];
     const movers = [];       // props light enough to be knocked about
     const pieces = [];       // debris: flying, settled and fading chips
@@ -49,6 +53,10 @@
         collider: collider || null,
         hp,
         max: hp,
+        // Where it lives, so a broken prop can come back on a timer.
+        home: mesh.position.clone(),
+        homeRot: mesh.rotation.clone(),
+        respawnAt: 0,
         kind: d.kind || "wall",
         pieces: Math.max(1, Math.round(d.pieces || 4)),
         size: Math.max(0.06, Number(d.size) || 0.3),
@@ -240,6 +248,7 @@
     // ---- damage -----------------------------------------------------------
     function shatter(prop, point, dir) {
       prop.broken = true;
+      prop.respawnAt = performance.now() + 30000;
       broken++;
       removeCollider(prop.collider);
       prop.fall = null;
@@ -378,6 +387,8 @@
       const at = mesh.position.clone();
       const power = 0.6 + speed * 0.5;
       let did = false;
+      let propKind = null;
+      let brokeMesh = null;
       const centre = new BABYLON.Vector3();
       for (const prop of props) {
         if (prop.broken || prop.mesh === mesh) continue;
@@ -388,19 +399,71 @@
         if (d < 1e-4) dir.copyFrom(BABYLON.Axis.Y);
         dir.normalize();
         hit(prop.mesh, at, dir, power);
+        if (!propKind) propKind = prop.kind || "stone";
+        if (prop.broken && !brokeMesh) brokeMesh = prop.mesh;
         did = true;
       }
+      let body = null;
       if (battle && battle.propHit) {
-        const out = battle.propHit(at, 1.35, 22 + speed * 5, velocity);
-        if (out && !out.miss && !out.friendly) did = true;
+        // The grab layer stamps the weight class and launch point on the prop:
+        // heavy props hit harder, and a long throw loses some of its bite.
+        const meta = (mesh.metadata && mesh.metadata.tkStrike) || null;
+        let dmg = 22 + speed * 5;
+        if (meta) {
+          dmg *= meta.power || 1;
+          if (meta.from) dmg *= Math.max(0.55, 1 - BABYLON.Vector3.Distance(at, meta.from) / 40);
+        }
+        // Mode tuning: ranked keeps props as a finisher, not the whole plan.
+        if (battle.mode) {
+          const rules = battle.mode();
+          if (rules && rules.tk) dmg *= rules.tk;
+        }
+        // An EMP-charged metal prop carries the arc for a few seconds.
+        if (mesh.metadata && mesh.metadata.tkChargedUntil > performance.now()) dmg *= 1.3;
+        // A pulse mark on the squad makes the next prop hit read as a follow-up.
+        const g = window.__gadgets && window.__gadgets.state ? window.__gadgets.state() : null;
+        if (g && g.marked > 0) dmg *= 1.15;
+        const out = battle.propHit(at, 1.35, Math.round(dmg), velocity);
+        if (out && !out.miss && !out.friendly) { did = true; body = out; }
+      }
+      if (did && hitHook) {
+        hitHook({
+          kind: body ? "body" : (propKind || "stone"),
+          at: at.clone(),
+          speed,
+          shield: !!(body && body.absorbed > 0),
+          kill: !!(body && body.killed),
+          // What broke, so a barrel can answer with a blast instead of debris.
+          mesh: brokeMesh,
+          broke: !!brokeMesh,
+        });
       }
       if (did && fx && fx.dustPuff) fx.dustPuff(at, 9, 1);
       return did;
     }
 
     // ---- frame ------------------------------------------------------------
+    // Broken props return after thirty seconds, so an arena never runs dry.
+    function respawn(dt) {
+      const now = performance.now();
+      for (const prop of props) {
+        if (!prop.broken || !prop.respawnAt || now < prop.respawnAt) continue;
+        prop.broken = false;
+        prop.respawnAt = 0;
+        prop.hp = prop.max;
+        prop.mesh.position.copyFrom(prop.home);
+        prop.mesh.rotation.copyFrom(prop.homeRot);
+        prop.mesh.setEnabled(true);
+        if (prop.collider && colliders.indexOf(prop.collider) < 0) colliders.push(prop.collider);
+        if (prop.collider) syncCollider(prop);
+        broken = Math.max(0, broken - 1);
+        queueScan();
+      }
+    }
+
     function update(dt) {
       const step = Math.max(0, Math.min(dt, 0.05));
+      respawn(step);
 
       // Light props spring back to where they were put: a knocked chair skids
       // and rights itself instead of sliding across the room.
@@ -514,6 +577,43 @@
         }
       },
       setBattle: (b) => { battle = b || null; },
+      setHitHook: (fn) => { hitHook = typeof fn === "function" ? fn : null; },
+      // True for a registered, still-standing prop — grab.js uses it to tell a
+      // prop from static architecture, which is pickable but not liftable.
+      hasProp: (mesh) => {
+        const prop = mesh ? byMesh.get(mesh.uniqueId) : null;
+        return !!prop && !prop.broken;
+      },
+      // A carried prop used as cover takes the hit without exploding into
+      // debris; the shove is what makes it read.
+      // EMP: metal props in the blast keep a charge for a few seconds.
+      chargeProps: (point, radius, secs) => {
+        if (!point) return 0;
+        const until = performance.now() + (secs == null ? 4 : secs) * 1000;
+        let n = 0;
+        for (const prop of props) {
+          if (prop.broken || prop.kind !== "metal") continue;
+          if (BABYLON.Vector3.Distance(prop.mesh.position, point) > (radius || 6)) continue;
+          prop.charged = until;
+          prop.mesh.metadata = Object.assign({}, prop.mesh.metadata, { tkChargedUntil: until });
+          n++;
+        }
+        return n;
+      },
+      propNear: (point, radius) => {
+        if (!point) return false;
+        const r = radius == null ? 2.6 : radius;
+        for (const prop of props) {
+          if (prop.broken) continue;
+          if (BABYLON.Vector3.Distance(prop.mesh.position, point) <= r) return true;
+        }
+        return false;
+      },
+      hurtMesh: (mesh, dmg) => {
+        const prop = mesh ? byMesh.get(mesh.uniqueId) : null;
+        if (!prop || prop.broken) return false;
+        return hit(mesh, mesh.position, null, Math.max(0.2, Number(dmg) || 0.5));
+      },
       state: () => {
         let chips = 0;
         let debris = 0;

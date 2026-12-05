@@ -212,8 +212,45 @@
       return true;
     }
 
+    // Telekinesis pull: the nearest crate, kit or rifle inside range is yanked
+    // to the player and used on arrival. Same effects as take(), just at range.
+    function magnet(pos, range) {
+      if (!pos) return null;
+      const r = Math.max(2, Number(range) || 12);
+      let best = null;
+      let bd = r;
+      for (const k of kits) {
+        if (!k.live || !k.root.isEnabled()) continue;
+        const d = Math.hypot(k.root.position.x - pos.x, k.root.position.z - pos.z);
+        if (d < bd) { bd = d; best = { kind: k.kind, item: k }; }
+      }
+      for (const g of guns) {
+        if (!g.root.isEnabled()) continue;
+        const d = Math.hypot(g.root.position.x - pos.x, g.root.position.z - pos.z);
+        if (d < bd) { bd = d; best = { kind: "gun", item: g }; }
+      }
+      if (!best) return null;
+      const item = best.item;
+      if (best.kind === "gun") {
+        item.root.setEnabled(false);
+        if (window.__weapon && window.__weapon.pickGun) window.__weapon.pickGun(item.ammo);
+        if (fx && item.root) fx.dustPuff(item.root.position, 8, 0.7);
+        return "RIFLE";
+      }
+      item.live = false;
+      item.root.setEnabled(false);
+      item.respawn = KIT_RESPAWN;
+      if (best.kind === "ammo") {
+        if (window.__weapon && window.__weapon.refill) window.__weapon.refill();
+        return "AMMO";
+      }
+      if (battle && battle.healPlayer) battle.healPlayer(KIT_HEAL);
+      if (fx && item.root) fx.dustPuff(item.root.position, 10, 0.9);
+      return "MEDKIT";
+    }
+
     return {
-      spawnGun, reset, update, take, setBattle,
+      spawnGun, reset, update, take, setBattle, magnet,
       state: () => ({
         guns: guns.filter((g) => g.root.isEnabled()).length,
         kits: kits.filter((k) => k.live && k.kind === "kit").length,

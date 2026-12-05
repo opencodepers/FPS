@@ -109,6 +109,11 @@
   .hm.v-shield { color:var(--hm-shield,#b58aff); }
   .hm.v-shield .hm-x { display:none; }
   .hm.v-shield .hm-ring { display:block; }
+  /* A prop impact: a dashed ring, never the gun's X. */
+  .hm.v-prop { color:var(--hm-prop,#7cf6d2); }
+  .hm.v-prop .hm-x { display:none; }
+  .hm.v-prop .hm-ring { display:block; inset:14%; border-style:dashed; }
+  .hm.v-prop .hm-dot { display:block; }
   .hm.v-elim { color:var(--hm-crit,#ff5468); }
   .hm.v-elim .hm-x { transform:scale(1.45); }
   .hm.v-elim .hm-ring { display:block; inset:12%; }
@@ -249,6 +254,47 @@
     border:1px solid var(--line); font:800 10px var(--body); letter-spacing:.16em; pointer-events:none;
     opacity:0; transition:opacity .15s ease; }
   #toast.on { opacity:1; }
+  /* Telekinesis: the tag under the reticle and the carry readout. */
+  #tk-tag { position:fixed; left:50%; top:calc(50% + 30px); transform:translateX(-50%);
+    display:flex; align-items:baseline; gap:9px; padding:5px 10px; clip-path:var(--cut-in);
+    background:rgba(37,24,69,.86); border:1px solid var(--line); pointer-events:none;
+    font:800 9px var(--body); letter-spacing:.16em; color:var(--daisy);
+    opacity:0; transition:opacity .12s ease; z-index:6; white-space:nowrap; }
+  #tk-tag.on { opacity:1; }
+  #tk-tag b { font:800 10px var(--body); letter-spacing:.16em; color:var(--petal); }
+  #tk-tag small { color:var(--mute); letter-spacing:.14em; }
+  #tk-tag.big small { color:var(--bad); }
+  /* A corner bracket on the reticle when a prop is actually liftable. */
+  #tk-reach { position:fixed; left:50%; top:50%; width:40px; height:40px; margin:-20px 0 0 -20px;
+    pointer-events:none; opacity:0; transition:opacity .12s ease; z-index:6;
+    background:
+      linear-gradient(var(--sun),var(--sun)) 0 0/7px 2px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 0 0/2px 7px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 100% 0/7px 2px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 100% 0/2px 7px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 0 100%/7px 2px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 0 100%/2px 7px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 100% 100%/7px 2px no-repeat,
+      linear-gradient(var(--sun),var(--sun)) 100% 100%/2px 7px no-repeat; }
+  #tk-reach.on { opacity:.9; }
+  #tk-carry { position:fixed; left:50%; bottom:58px; transform:translateX(-50%);
+    display:grid; justify-items:center; gap:3px; padding:7px 14px 8px; clip-path:var(--cut-in);
+    background:rgba(37,24,69,.9); border:1px solid var(--line); pointer-events:none;
+    font:800 9px var(--body); letter-spacing:.16em; color:var(--daisy);
+    opacity:0; transition:opacity .12s ease; z-index:6; white-space:nowrap; }
+  #tk-carry.on { opacity:1; }
+  #tk-carry b { font:800 11px var(--body); letter-spacing:.18em; color:var(--petal); }
+  #tk-carry span { color:var(--mute); }
+  #tk-bar { display:block; width:136px; height:3px; background:rgba(255,255,255,.14); }
+  #tk-bar u { display:block; height:100%; width:0; background:var(--sun); box-shadow:0 0 8px var(--sun); }
+  #tk-touch { display:none; position:fixed; right:18px; bottom:92px; z-index:12;
+    width:74px; height:74px; border-radius:50%; border:1px solid var(--line);
+    background:rgba(37,24,69,.86); color:var(--petal); font:800 10px var(--body);
+    letter-spacing:.14em; touch-action:none; -webkit-user-select:none; user-select:none; }
+  #tk-touch:active { background:var(--violet); color:#1a1030; }
+  @media (pointer:coarse) { #tk-touch { display:block; } }
+  body:not(.sp-playing) #tk-tag, body:not(.sp-playing) #tk-carry,
+  body:not(.sp-playing) #tk-reach, body:not(.sp-playing) #tk-touch { display:none; }
   #gunhint { position:fixed; left:50%; bottom:16px; transform:translateX(-50%);
     padding:7px 13px; border-radius:0; clip-path:var(--cut-in); background:rgba(37,24,69,.9); color:var(--daisy);
     border:1px solid var(--line); font:800 10px var(--body); letter-spacing:.16em; pointer-events:none;
@@ -621,6 +667,10 @@
 <div id="elim-banner"><b></b><small></small></div>
 <div id="multikill"></div>
 <div id="shield-break"></div>
+<div id="tk-reach" aria-hidden="true"></div>
+<div id="tk-tag" aria-hidden="true"><b></b><small></small></div>
+<div id="tk-carry" aria-hidden="true"><b id="tk-carry-name"></b><span id="tk-carry-meta"></span><i id="tk-bar"><u id="tk-power-fill"></u></i></div>
+<button id="tk-touch" type="button" aria-label="Grab or throw">GRAB</button>
 <div id="toast"></div>
 <div id="gunhint">HOLD F TO RAISE &middot; LEFT CLICK SHOOTS &middot; I INSPECT &middot; 1-4 SWITCH &middot; G GRENADE TYPE &middot; X ABILITY &middot; B FINISHER &middot; TAB STATS &middot; E DRAG BODY &middot; M MUTES</div>
 <div id="draghint">HOLD E &mdash; DRAG BODY</div>
@@ -640,51 +690,54 @@
 <script src="assets/quaternius-mannequin.js?v=4"></script>
 <script src="js/profile.js?v=1"></script>
 <script src="js/world.js?v=3"></script>
-<script src="js/destruction.js?v=1"></script>
+<script src="js/destruction.js?v=6"></script>
+<script src="js/tk-props.js?v=3"></script>
 <script src="js/office.js?v=3"></script>
 <script src="js/island.js?v=7"></script>
-<script src="js/controller.js?v=23"></script>
+<script src="js/controller.js?v=24"></script>
 <script src="js/animations.js?v=31"></script>
 <script src="js/footik.js?v=9"></script>
 <script src="js/fx.js?v=8"></script>
 <script src="js/juice.js?v=2"></script>
-<script src="js/audio.js?v=4"></script>
+<script src="js/audio.js?v=6"></script>
 <script src="js/handling.js?v=1"></script>
-<script src="js/attachments.js?v=2"></script>
+<script src="js/attachments.js?v=3"></script>
 <script src="js/matchflow.js?v=1"></script>
 <script src="js/competitive.js?v=2"></script>
 <script src="js/social.js?v=2"></script>
 <script src="js/challenges.js?v=2"></script>
 <script src="js/audio-space.js?v=1"></script>
 <script src="js/minimap.js?v=1"></script>
-<script src="js/pickups.js?v=1"></script>
+<script src="js/pickups.js?v=2"></script>
 <script src="js/shields.js?v=1"></script>
 <script src="js/nameplate.js?v=1"></script>
 <script src="js/mannequin-paint.js?v=4"></script>
-<script src="js/battle.js?v=28"></script>
+<script src="js/battle.js?v=32"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=12"></script>
 <script src="js/weapon-pose.js?v=1"></script>
-<script src="js/weapon.js?v=29"></script>
-<script src="js/grab.js?v=4"></script>
-<script src="js/combat.js?v=2"></script>
+<script src="js/weapon.js?v=32"></script>
+<script src="js/grab.js?v=10"></script>
+<script src="js/combat.js?v=3"></script>
 <script src="js/crosshair.js?v=1"></script>
 <script src="js/quality.js?v=14"></script>
 <script src="js/tracks.js?v=3"></script>
 <script src="js/progress.js?v=3"></script>
-<script src="js/operators.js?v=2"></script>
+<script src="js/operators.js?v=3"></script>
 <script src="js/battlepass.js?v=2"></script>
-<script src="js/modes.js?v=1"></script>
-<script src="js/gadgets.js?v=1"></script>
+<script src="js/modes.js?v=3"></script>
+<script src="js/gadgets.js?v=2"></script>
 <script src="js/ai-roles.js?v=1"></script>
 <script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=20"></script>
-<script src="js/settings.js?v=6"></script>
+<script src="js/hub.js?v=24"></script>
+<script src="js/settings.js?v=7"></script>
+<script src="js/tk-stats.js?v=2"></script>
 <script src="js/gamepad.js?v=3"></script>
 <script src="js/keybinds.js?v=5"></script>
-<script src="js/main.js?v=116"></script>
+<script src="js/main.js?v=118"></script>
+<script src="js/tk-lobby.js?v=1"></script>
 <script src="js/menu.js?v=15"></script>
 <script src="js/account.js?v=3"></script>
 </body>
