@@ -11,7 +11,7 @@
   "use strict";
   const S = window.Shards;
   const TEAM_HEX = window.TEAM_HEX || ["#4fc3ff", "#ff6a5a"];
-  const CHARACTER = "game-ready/character_rifle.glb?v=11";
+  const CHARACTER = "game-ready/character_rifle.glb?v=13";
   const SEND_EVERY = 0.066;    // 15 Hz
   const SMOOTH = 14;           // easing toward the last broadcast
   const MOVING = 0.035;        // metres per frame before the run clip is used

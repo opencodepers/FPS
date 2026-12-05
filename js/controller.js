@@ -88,6 +88,9 @@
     let adsSensitivity = 0.85;
     let padSensitivity = 1;
     let invertY = false;
+    // Horizontal FOV in degrees: the number players compare between games.
+    // Babylon's camera.fov is vertical, so it is converted per aspect below.
+    let fovDeg = 74;
     let camPitch = 0.24;
     let camDist = CAM_DIST;
     let aim = 0;        // 0 hip camera, 1 fully aiming
@@ -114,6 +117,14 @@
     let downSpin = 0;
     const camTarget = pos.add(new BABYLON.Vector3(0, 1.45, 0));
     const camPos = new BABYLON.Vector3(0, 2.4, spawn.z + 4.3);
+
+    // Settings stores a horizontal FOV, which is how players read it; Babylon
+    // wants a vertical angle for its default FOV mode.
+    function horizontalToVertical(deg) {
+      const engine = camera.getEngine ? camera.getEngine() : null;
+      const aspect = engine && engine.getAspectRatio ? engine.getAspectRatio(camera) : 16 / 9;
+      return 2 * Math.atan(Math.tan((deg * Math.PI) / 360) / Math.max(0.2, aspect));
+    }
 
     const root = scene.getTransformNodeByName("mannequin");
     if (root) root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(facingYaw, 0, 0);
@@ -617,7 +628,11 @@
         .addInPlace(side.scale(AIM_SIDE * aim * shoulder));
       camTarget.addInPlace(target.subtract(camTarget).scale(1 - Math.exp(-22 * dt)));
       const sprintFov = 0.035 * state.drive + 0.03 * Math.min(1, state.speed / SPRINT_SPEED) + 0.02 * state.slideAmt;
-      camera.fov = 0.8 + (AIM_FOV - 0.8) * aim + sprintFov;
+      // The aim zoom keeps the ratio it always had against the 0.8 rad default,
+      // so widening the hip FOV widens the sight picture by the same amount.
+      const baseFov = horizontalToVertical(fovDeg);
+      const aimFov = baseFov * (AIM_FOV / 0.8);
+      camera.fov = baseFov + (aimFov - baseFov) * aim + sprintFov;
 
       const cosP = Math.cos(camPitch);
       const dir = new BABYLON.Vector3(Math.sin(viewYaw) * cosP, Math.sin(camPitch), Math.cos(viewYaw) * cosP);
@@ -770,6 +785,8 @@
       setAdsSensitivity: (v) => { const n = Number(v); if (Number.isFinite(n)) adsSensitivity = Math.max(0.3, Math.min(2, n)); return adsSensitivity; },
       setPadSensitivity: (v) => { const n = Number(v); if (Number.isFinite(n)) padSensitivity = Math.max(0.3, Math.min(2.5, n)); return padSensitivity; },
       setInvertY: (on) => { invertY = !!on; return invertY; },
+      setFov: (v) => { const n = Number(v); if (Number.isFinite(n)) fovDeg = Math.max(60, Math.min(120, n)); return fovDeg; },
+      getFov: () => fovDeg,
       getSensitivity: () => sensitivity,
       get camMode() { return camMode; },
       get aim() { return aim; },

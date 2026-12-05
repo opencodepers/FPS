@@ -59,12 +59,15 @@
       const host = (hitInfo && hitInfo.root) || layer;
       el.className = "hm v-" + variant + (host === layer ? "" : " hm-inline");
       el.style.setProperty("--hm-duration", s.hitDuration + "ms");
+      const hold = !!(hitInfo && hitInfo.hold);
       el.innerHTML = '<i class="hm-x"></i><i class="hm-ring"></i><i class="hm-dot"></i>';
       host.appendChild(el);
       // The animation only starts once the node is in the document.
       void el.offsetWidth;
       el.classList.add("on");
-      setTimeout(() => el.remove(), s.hitDuration + 60);
+      // The settings preview holds a sample marker instead of flashing it.
+      if (hold) el.classList.add("is-held");
+      else setTimeout(() => el.remove(), s.hitDuration + 60);
       while (layer.children.length > MAX_MARKS && host === layer) layer.removeChild(layer.firstChild);
       if (s.hitSound && !(hitInfo && hitInfo.quiet) && window.__audio && window.__audio.confirm) window.__audio.confirm(variant);
       return variant;

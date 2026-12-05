@@ -127,11 +127,38 @@
   shadows.darkness = 0.35;
 
   // ---------------------------------------------------------------- quality
-  // Bloom, grade, grain, SSAO, screen-space reflections, the baked reflection
-  // probe and dynamic resolution all come from one tuned pipeline. G cycles
-  // low / balanced / ultra in game, ?quality= picks one up front.
+  // Bloom, grade, grain, SSAO, screen-space reflections, ray-marched
+  // volumetrics, the baked reflection probe and dynamic resolution all come
+  // from one tuned pipeline. G cycles low / balanced / ultra; RTX is opt-in
+  // from SETTINGS and falls back to Ultra on unsupported GPUs.
+  let arena = null;
+  const cinemaLights = [];
+  function applyCinema(profile) {
+    const want = profile === "rtx";
+    if (want && arena && !cinemaLights.length) {
+      const base = arena.spawn && arena.spawn.clone ? arena.spawn.clone() : new BABYLON.Vector3(0, 0, 0);
+      // A few coloured practicals around the play space: not gameplay lights,
+      // just the accent wash the RTX tier uses to show off reflections.
+      const specs = [
+        { at: [4.5, 3.2, 1.5], color: [0.28, 0.5, 1], power: 26 },
+        { at: [-5, 2.8, -2.5], color: [1, 0.24, 0.45], power: 21 },
+        { at: [1.5, 5, 5], color: [1, 0.62, 0.24], power: 18 },
+      ];
+      for (let i = 0; i < specs.length; i++) {
+        const spec = specs[i];
+        const light = new BABYLON.PointLight("rtxAccent" + i,
+          base.add(new BABYLON.Vector3(spec.at[0], spec.at[1], spec.at[2])), scene);
+        light.diffuse = new BABYLON.Color3(spec.color[0], spec.color[1], spec.color[2]);
+        light.intensity = spec.power;
+        light.range = 24;
+        light.setEnabled(false);
+        cinemaLights.push(light);
+      }
+    }
+    for (const light of cinemaLights) light.setEnabled(want);
+  }
   const quality = window.createQuality
-    ? window.createQuality(scene, camera, { engine, shadows })
+    ? window.createQuality(scene, camera, { engine, shadows, onProfile: applyCinema })
     : null;
   window.__quality = quality;
 
@@ -186,7 +213,8 @@
   const MAPS = { office: window.Office, island: window.Island, arena: window.Arena };
   const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
   const mapName = MAPS[wanted] ? wanted : (MAPS.office ? "office" : "arena");
-  const arena = MAPS[mapName].build(scene, { fx, audio });
+  arena = MAPS[mapName].build(scene, { fx, audio });
+  applyCinema(quality ? quality.state().profile : "balanced");
   window.__map = mapName;
   // Anything that needs to know where the sea surface is (bullet splashes) reads
   // this instead of hard-coding a height per map.
@@ -209,7 +237,7 @@
   // ---------------------------------------------------------------- asset
   // The rifle is baked into this GLB as a child of DEF-hand.R (Blender:
   // tools/blender/fit_rifle.py), so there is no runtime gun placement any more.
-  const LOCAL_URL = "game-ready/character_rifle.glb?v=11";
+  const LOCAL_URL = "game-ready/character_rifle.glb?v=13";
   const GUN_URL = "game-ready/pirate_rifle.glb?v=1";
   function embeddedBlobUrl() {
     const b64 = window.QUATERNIUS_GLB_BASE64;

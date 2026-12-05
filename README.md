@@ -434,7 +434,9 @@ mastery, the daily, achievements, persistence and reset (34 checks).
 Press **H** in the lobby (or **CAREER** in the pause menu) for the career hub;
 **O** opens its SETTINGS tab directly. Settings are saved per device under
 `shatter.settings.v1` and apply immediately: graphics preset (AUTO/LOW/
-BALANCED/ULTRA), motion blur, sun shafts, heat haze, master/effects/music
+BALANCED/ULTRA/RTX), horizontal FOV, sharpening, a colourblind correction
+(protanopia/deuteranopia/tritanopia daltonization), motion blur, sun shafts,
+heat haze, master/effects/music
 volume, mute, mouse sensitivity, invert look, HUD opacity and rebindable keys.
 The hub reads the lobby brand tokens from `css/menu.css` (palette, Barlow
 Condensed display type, cut corners), so menu, hub, settings and match overlays

@@ -27,6 +27,7 @@ const calls = [];
 window.__quality = {
   set: (p) => calls.push(["quality", p]),
   setOptions: (o) => calls.push(["effects", o]),
+  setLook: (o) => calls.push(["look", o]),
 };
 window.__audio = {
   setVolume: (v) => calls.push(["volume", v]),
@@ -39,6 +40,7 @@ window.__player = {
   setAdsSensitivity: (v) => calls.push(["adsSensitivity", v]),
   setPadSensitivity: (v) => calls.push(["padSensitivity", v]),
   setInvertY: (b) => calls.push(["invert", b]),
+  setFov: (v) => calls.push(["fov", v]),
 };
 window.__gamepads = {
   setOptions: (o) => calls.push(["padOptions", o]),
@@ -59,6 +61,9 @@ check(d.padSensitivity === 1 && d.padDeadzone === 0.18 && d.padTrigger === 0.35,
 check(d.motionBlur && d.shafts && d.heat, "effects are on by default");
 check(d.sensitivity === 1 && d.invertY === false, "controls default to 1x and normal");
 check(d.hudOpacity === 1, "HUD is fully opaque by default");
+check(d.fov === 74, "FOV defaults to the old 74-degree horizontal view");
+check(d.sharpness === 0, "sharpness is opt-in");
+check(d.colourblind === "off", "colourblind correction is off by default");
 
 // ---- clamping and validation ---------------------------------------------
 s.set("volume", 2);
@@ -85,6 +90,16 @@ s.set("sensitivity", 0.01);
 check(s.get().sensitivity === 0.2, "sensitivity clamps at 0.2x");
 s.set("hudOpacity", 0);
 check(s.get().hudOpacity === 0.25, "HUD opacity has a floor");
+s.set("fov", 500);
+check(s.get().fov === 120, "FOV clamps at 120 degrees");
+s.set("fov", 1);
+check(s.get().fov === 60, "FOV clamps at 60 degrees");
+s.set("sharpness", 400);
+check(s.get().sharpness === 100, "sharpness clamps at 100%");
+s.set("colourblind", "achromatopsia");
+check(s.get().colourblind === "off", "an unknown colourblind mode is ignored");
+s.set("colourblind", "deuteranopia");
+check(s.get().colourblind === "deuteranopia", "a known colourblind mode is accepted");
 s.set("quality", "cinematic");
 check(s.get().quality === "auto", "an unknown quality preset is ignored");
 s.set("quality", "ultra");
@@ -123,6 +138,9 @@ check(calls.some((c) => c[0] === "padOptions" && c[1].deadzone === s.get().padDe
 check(calls.some((c) => c[0] === "padOptions" && c[1].trigger === s.get().padTrigger), "apply pushes the saved trigger threshold");
 check(calls.some((c) => c[0] === "quality"), "apply pushes the quality profile");
 check(calls.some((c) => c[0] === "sens"), "apply pushes mouse sensitivity");
+check(calls.some((c) => c[0] === "fov" && c[1] === s.get().fov), "apply pushes the field of view");
+check(calls.some((c) => c[0] === "look" && c[1].sharpness === s.get().sharpness), "apply pushes the sharpness percent");
+check(calls.some((c) => c[0] === "look" && c[1].colourblind === s.get().colourblind), "apply pushes the colourblind mode");
 check(calls.some((c) => c[0] === "css" && c[1] === "--hud-opacity"), "apply sets the HUD opacity variable");
 
 calls.length = 0;
@@ -130,6 +148,12 @@ s.set("heat", false);
 const effects = calls.filter((c) => c[0] === "effects").pop();
 check(effects && effects[1].heat === 0, "disabling heat sends a zero override", JSON.stringify(effects && effects[1]));
 check(!("shafts" in effects[1]), "enabled effects keep the profile default");
+// A slider that does not touch an effect must not rebuild the post chain.
+calls.length = 0;
+s.set("volume", 0.2);
+check(!calls.some((c) => c[0] === "effects"), "unchanged effects are not re-sent");
+s.set("motionBlur", false);
+check(calls.some((c) => c[0] === "effects" && c[1].motionBlur === 0), "a changed effect is re-sent");
 
 calls.length = 0;
 s.set("muted", true);

@@ -77,7 +77,7 @@
         "<li><b>RATING</b><span>" + rank + " · " + esc(window.rankFor ? window.rankFor(rank) : "BRONZE") + "</span></li>" +
         "<li><b>DAILY</b><span>" + esc(c.daily.label) + " · " + c.daily.progress + "/" + c.daily.goal + "</span></li>" +
         '</ul><h3>MASTERY</h3><ul class="hub-kv">' + mastery + "</ul></div>" +
-        "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul></div></div>" +
+        "<div><h3>ACHIEVEMENTS</h3><ul class=\"hub-ach\">" + ach + "</ul>" + milestoneBlock() + "</div></div>" +
         weeklyBlock()
       );
     }
@@ -90,16 +90,24 @@
       const c = progress.line();
       ch.refresh(c);
       const rows = ch.weekly(c).map((w) =>
-        '<li class="' + (w.done ? "on" : "") + '"><b>' + esc(w.label) + "</b><span>" + w.progress + "/" + w.goal + "</span>" +
+        '<li class="' + (w.done ? "on" : "") + '"><b>' + esc(w.label) + "</b>" +
         (w.claimed ? "<em>CLAIMED</em>" : w.done ? '<button class="set-toggle" data-weekly="' + w.id + '">CLAIM</button>' : "<em>" + w.progress + "/" + w.goal + "</em>") + "</li>").join("");
+      return '<h3>WEEKLY CHALLENGES</h3><ul class="hub-rows">' + (rows || "<li><span>LOADING</span></li>") + "</ul>";
+    }
+
+    // Milestones and prestige sit under achievements so the two career columns
+    // end at roughly the same height instead of leaving a hollow right side.
+    function milestoneBlock() {
+      const ch = window.__challenges;
+      if (!ch || !progress) return "";
+      const c = progress.line();
       const ms = ch.milestones(c).filter((m) => m.done || m.progress > 0).slice(0, 6).map((m) =>
-        '<li class="' + (m.done ? "on" : "") + '"><b>' + esc(m.label) + "</b><span>" + m.progress + "/" + m.goal + "</span>" +
-        (m.claimed ? "<em>CLAIMED</em>" : m.done ? '<button class="set-toggle" data-milestone="' + m.id + '">CLAIM</button>' : "") + "</li>").join("");
+        '<li class="' + (m.done ? "on" : "") + '"><b>' + esc(m.label) + "</b>" +
+        (m.claimed ? "<em>CLAIMED</em>" : m.done ? '<button class="set-toggle" data-milestone="' + m.id + '">CLAIM</button>' : "<em>" + m.progress + "/" + m.goal + "</em>") + "</li>").join("");
       const pr = ch.prestige(c);
-      return '<div class="hub-cols"><div><h3>WEEKLY CHALLENGES</h3><ul class="hub-rows">' + (rows || "<li><span>LOADING</span></li>") + "</ul></div>" +
-        '<div><h3>MILESTONES</h3><ul class="hub-rows">' + (ms || "<li><span>NONE YET</span></li>") + "</ul>" +
+      return '<h3>MILESTONES</h3><ul class="hub-rows">' + (ms || "<li><span>NONE YET</span></li>") + "</ul>" +
         '<h3>PRESTIGE</h3><p class="hub-note">' + pr.count + " STARS \u00b7 NEXT AT LEVEL " + pr.goal + "</p>" +
-        (pr.can ? '<button class="hub-primary" data-prestige-career="1">TAKE PRESTIGE</button>' : "") + "</div></div>";
+        (pr.can ? '<button class="hub-primary" data-prestige-career="1">TAKE PRESTIGE</button>' : "");
     }
 
     function passView() {
@@ -249,7 +257,7 @@
         ? '<div class="hub-code"><small>PARTY CODE</small><b>' + esc(party.code) + '</b><span>' + party.members.length + " MEMBERS \u00b7 LEADER " + esc(party.leader) + '</span>' +
           '<div class="hub-chips"><button class="hub-chip" data-party="leave">LEAVE</button>' +
           party.invites.map((n) => '<button class="hub-chip" data-accept="' + esc(n) + '">ACCEPT ' + esc(n) + '</button>').join("") + "</div></div>"
-        : '<div class="hub-code\"><small>NO PARTY</small><b>\u2014</b><span>CREATE A CODE OR JOIN ONE BELOW</span>' +
+        : '<div class="hub-code\"><small>NO PARTY</small><b>SOLO</b><span>CREATE A CODE OR JOIN ONE BELOW</span>' +
           '<div class="hub-chips"><button class="hub-chip" data-party="create">CREATE PARTY</button></div></div>';
       return (
         '<p class="hub-note">FRIENDS, PARTIES AND REPORTS STAY ON THIS DEVICE. A PARTY CODE IS THE MULTIPLAYER ROOM TO JOIN.</p>' +
@@ -281,14 +289,14 @@
     function keybindRows() {
       if (!keys) return '<p class="hub-empty">NO KEYBIND DATA</p>';
       const map = keys.get();
-      const note = '<p class="hub-note">CLICK REBIND, THEN PRESS A KEY OR A MOUSE BUTTON. ESC CANCELS, CTRL+Z TAKES BACK A RECENT CHANGE.</p>';
+      const note = '<p class="hub-note">Click rebind, then press a key or mouse button. Esc cancels, Ctrl+Z takes back a recent change.</p>';
       let group = "";
       return note + keys.actions().map((a) => {
         let head = "";
         if (a.group !== group) { group = a.group; head = '<h4 class="set-sub">' + group + "</h4>"; }
         const code = map[a.id];
         const active = binding === a.id;
-        return head + '<div class="set-row"><b>' + esc(a.label) + '</b><span class="set-code' + (code ? "" : " off") + '">' +
+        return head + '<div class="set-row"><b>' + sc(esc(a.label)) + '</b><span class="set-code' + (code ? "" : " off") + '">' +
           (active ? "PRESS A KEY" : esc(keys.label(code))) +
           '</span><button class="set-toggle' + (active ? " on" : "") + '" data-bind="' + a.id + '">' + (active ? "..." : "REBIND") + "</button></div>";
       }).join("");
@@ -356,6 +364,7 @@
       ["hud", "HUD"], ["audio", "AUDIO"], ["controls", "CONTROLS"],
     ];
     const STEP = {
+      fov: 1, sharpness: 5,
       hitScale: 0.05, hitRotation: 1, hitDuration: 10, hitOpacity: 0.05,
       dmgScale: 0.05, dmgDuration: 50, lowHealthAt: 0.05,
       cxOpacity: 0.05, cxDot: 1, cxLength: 1, cxThickness: 1, cxGap: 1,
@@ -363,6 +372,8 @@
     };
 
     function fmt(key, v) {
+      if (key === "fov") return Math.round(v) + "\u00b0";
+      if (key === "sharpness") return Math.round(v) + "%";
       if (key === "hitRotation") return Math.round(v) + "\u00b0";
       if (key === "hitDuration") return Math.round(v) + "ms";
       if (key === "dmgDuration") return (Number(v) / 1000).toFixed(2) + "s";
@@ -374,30 +385,43 @@
       return Math.round(v * 100) + "%";
     }
 
+    // Labels are authored in caps; show them in sentence case, keeping acronyms.
+    const sc = (t) => { const l = t.toLowerCase().replace(/^./, (m) => m.toUpperCase()); return l.replace(/\b(hud|ads|fov|hp|rt|lt|lb|rb)\b/gi, (m) => m.toUpperCase()); };
+    const fill = (r, v) => { const p = ((v - r[0]) / ((r[1] - r[0]) || 1)) * 100; return Math.max(0, Math.min(100, p)).toFixed(1) + "%"; };
+
     function settingsView() {
       if (!settings) return '<p class="hub-empty">NO SETTINGS DATA</p>';
       const s = settings.get();
       const toggle = (key, label) =>
-        '<div class="set-row"><b>' + label + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
+        '<div class="set-row"><b>' + sc(label) + '</b><button class="set-toggle' + (s[key] ? " on" : "") + '" data-toggle="' + key + '">' + (s[key] ? "ON" : "OFF") + "</button></div>";
       const range = (key, label) => {
         const r = (settings.RANGES && settings.RANGES[key]) || [0, 1];
         const step = STEP[key] || 0.01;
-        return '<label class="set-row"><b>' + label + '</b><input type="range" data-range="' + key + '" min="' + r[0] + '" max="' + r[1] + '" step="' + step + '" value="' + s[key] + '"><em>' + fmt(key, s[key]) + "</em></label>";
+        return '<label class="set-row"><b>' + sc(label) + '</b><input type="range" data-range="' + key + '" min="' + r[0] + '" max="' + r[1] + '" step="' + step + '" value="' + s[key] + '" style="--p:' + fill(r, s[key]) + '"><em>' + fmt(key, s[key]) + "</em></label>";
       };
       const color = (key, label) =>
-        '<label class="set-row"><b>' + label + '</b><input type="color" class="set-color" data-color="' + key + '" value="' + s[key] + '"><em>' + s[key].toUpperCase() + "</em></label>";
+        '<label class="set-row"><b>' + sc(label) + '</b><input type="color" class="set-color" data-color="' + key + '" value="' + s[key] + '"><em>' + s[key].toUpperCase() + "</em></label>";
       const seg = (key, label, opts) =>
-        '<div class="set-row"><b>' + label + '</b><div class="set-seg">' + opts.map(([v, text]) =>
+        '<div class="set-row"><b>' + sc(label) + '</b><div class="set-seg">' + opts.map(([v, text]) =>
           '<button data-enum="' + key + '" data-value="' + v + '" class="' + (s[key] === v ? "is-on" : "") + '">' + text + "</button>").join("") + "</div></div>";
 
       const tabs = '<div class="set-tabs">' + SET_TABS.map(([id, label]) =>
         '<button data-set-tab="' + id + '" class="' + (setTab === id ? "is-on" : "") + '">' + label + "</button>").join("") + "</div>";
 
       function videoView() {
-        const quality = '<div class="set-seg">' + ["auto", "low", "balanced", "ultra"].map((q) =>
-          '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '">' + q.toUpperCase() + "</button>").join("") + "</div>";
+        const modes = ["auto", "low", "balanced", "ultra"];
+        const qstate = window.__quality && window.__quality.state ? window.__quality.state() : null;
+        if (qstate && qstate.rtxSupported) modes.push("rtx");
+        const quality = '<div class="set-seg">' + modes.map((q) =>
+          '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '" title="' +
+          (q === "rtx" ? "Desktop-only RTX-class tier: dense ray-marched volumetrics, extra accent lights, glow, full-res sharpen and the strongest AO/SSR" : q === "ultra" ? "High-end appearance: 4K shadows, 512px reflections, full-rate AO/SSR, ray-marched volumetrics, dust" : q === "auto" ? "Detect a profile from this PC" : q + " quality") + '">' + (q === "rtx" ? "RTX" : q.toUpperCase()) + "</button>").join("") + "</div>";
         return '<div class="set-group"><h3>GRAPHICS</h3>' +
-          '<div class="set-row"><b>QUALITY PRESET</b>' + quality + "</div>" +
+          '<p class="hub-note">Ultra: 4K shadows, 512px reflections, ray-marched volumetrics, full-rate AO/SSR, dust. RTX (desktop) adds 1024px reflections, denser haze, glow and accent lights. WebGL exposes neither native RT cores nor frame generation.</p>' +
+          '<div class="set-row"><b>' + sc("QUALITY PRESET") + '</b>' + quality + "</div>" +
+          range("fov", "FIELD OF VIEW") +
+          range("sharpness", "SHARPNESS") +
+          seg("colourblind", "COLOURBLIND", [["off", "OFF"], ["protanopia", "PROTAN"], ["deuteranopia", "DEUTAN"], ["tritanopia", "TRITAN"]]) +
+          '<p class="hub-note">FOV is horizontal degrees. Sharpness stacks a 5-tap resolve pass on the tier (RTX already resolves its 68% scale). Colourblind daltonizes: the difference a confusion matrix loses is pushed into channels you still see.</p>' +
           toggle("motionBlur", "MOTION BLUR") +
           toggle("shafts", "SUN SHAFTS") +
           toggle("heat", "HEAT HAZE") +
@@ -406,8 +430,9 @@
 
       function combatView() {
         const test = (kind, label) => '<button class="set-test" data-test-hit="' + kind + '">' + label + "</button>";
-        return '<p class="hub-note">ALL FEEDBACK IS PRESENTATION ONLY \u2014 IT NEVER CHANGES DAMAGE.</p>' +
+        return '<p class="hub-note">All feedback is presentation only. It never changes damage.</p>' +
           '<div class="set-group"><h3>HIT CONFIRMATION</h3>' +
+          '<div class="set-stage"><div class="hm-preview" id="hm-preview"></div><span>PREVIEW</span></div>' +
           toggle("hitmarkers", "HITMARKERS") +
           toggle("hitHeadMarker", "SEPARATE HEADSHOT MARKER") +
           toggle("hitElimMarker", "SEPARATE ELIMINATION MARKER") +
@@ -419,7 +444,6 @@
           color("hitColor", "NORMAL HIT COLOUR") +
           color("hitCritColor", "CRITICAL HIT COLOUR") +
           color("hitShieldColor", "SHIELD HIT COLOUR") +
-          '<div class="set-stage"><div class="hm-preview" id="hm-preview"></div><span>PREVIEW</span></div>' +
           '<div class="set-actions">' + test("normal", "TEST HIT") + test("crit", "TEST HEADSHOT") +
           test("shield", "TEST SHIELD") + test("elim", "TEST ELIMINATION") + "</div></div>" +
 
@@ -443,13 +467,14 @@
           range("lowHealthAt", "WARNING AT") +
           toggle("multikill", "MULTI-KILL ANNOUNCEMENTS") +
           toggle("killfeed", "KILL FEED") +
-          '<label class="set-row"><b>ELIMINATION TEXT</b><input type="text" class="set-text" data-text="eliminationText" maxlength="16" value="' + esc(s.eliminationText) + '"></label>' +
+          '<label class="set-row"><b>Elimination text</b><input type="text" class="set-text" data-text="eliminationText" maxlength="16" value="' + esc(s.eliminationText) + '"></label>' +
           "</div>";
       }
 
       function crosshairView() {
-        return '<p class="hub-note">THE RETICLE UPDATES LIVE. SPREAD STILL FOLLOWS THE WEAPON.</p>' +
+        return '<p class="hub-note">The reticle updates live. Spread still follows the weapon.</p>' +
           '<div class="set-group"><h3>CROSSHAIR</h3>' +
+          '<div class="set-stage"><div id="cx-preview" class="cx-root"></div><span>PREVIEW</span></div>' +
           toggle("crosshair", "SHOW CROSSHAIR") +
           seg("cxShape", "SHAPE", [["cross", "CROSS"], ["dot", "DOT"], ["ring", "RING"], ["burst", "BURST"]] ) +
           color("cxColor", "COLOUR") +
@@ -459,7 +484,6 @@
           range("cxThickness", "BAR THICKNESS") +
           range("cxGap", "CENTER GAP") +
           range("cxOutline", "OUTLINE") +
-          '<div class="set-stage"><div id="cx-preview" class="cx-root"></div><span>PREVIEW</span></div>' +
           toggle("cxDynamic", "DYNAMIC SPREAD") +
           range("cxSpread", "SPREAD SCALE") +
           "</div>" +
@@ -475,7 +499,7 @@
           range("hudScale", "HUD SCALE") +
           toggle("minimap", "MINIMAP") +
           "</div>" +
-          '<p class="hub-note">HUD SCALE AND OPACITY APPLY TO THE MATCH HUD; THE MENU ALWAYS STAYS LEGIBLE.</p>';
+          '<p class="hub-note">HUD scale and opacity apply to the match HUD. The menu always stays legible.</p>';
       }
 
       function audioView() {
@@ -523,10 +547,10 @@
         '<button class="hub-chip" data-profile-save="' + p.index + '">SAVE</button>' +
         '<button class="hub-chip" data-profile-load="' + p.index + '"' + (p.saved ? "" : " disabled") + '>LOAD</button>' +
         '<span class="hub-note">' + (p.saved ? "SAVED" : "EMPTY") + "</span></div>").join("");
-      return '<p class="hub-note">SAVED ON THIS DEVICE. EVERYTHING APPLIES IMMEDIATELY.</p>' +
-        tabs + page +
+      return '<p class="hub-note">Saved on this device. Everything applies immediately.</p>' +
+        '<div class="set-shell">' + tabs + '<div class="set-page">' + page +
         '<div class="set-group"><h3>SETTINGS PROFILES</h3>' + profs + "</div>" +
-        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button>';
+        '<button class="hub-primary" data-reset="1">RESET TO DEFAULTS</button></div></div>';
     }
 
     // The crosshair preview mirrors the live reticle; paint it after every
@@ -537,7 +561,7 @@
       if (cx && window.__crosshair && window.__crosshair.preview) window.__crosshair.preview(cx);
       const hm = body.querySelector("#hm-preview");
       if (hm && !hm.children.length && window.__combat) {
-        window.__combat.hit({ root: hm, head: true, shield: false, quiet: true });
+        window.__combat.hit({ root: hm, head: true, shield: false, quiet: true, hold: true });
       }
     }
 
@@ -744,6 +768,7 @@
         settings.set(r.dataset.range, Number(r.value));
         const out = r.parentElement && r.parentElement.querySelector("em");
         if (out) out.textContent = fmt(r.dataset.range, Number(r.value));
+        r.style.setProperty("--p", fill([Number(r.min), Number(r.max)], Number(r.value)));
         const cx = body.querySelector("#cx-preview");
         if (cx && window.__crosshair) window.__crosshair.preview(cx);
       }

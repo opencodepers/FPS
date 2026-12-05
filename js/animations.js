@@ -25,6 +25,9 @@
     // Baked crouch stride: used as the leg layer for a power slide, so the
     // body drops into the slide instead of leaning while still running.
     crouch: "Crouch_Fwd_Loop",
+    // Retargeted Mixamo Running Slide. It is a full-body clip; when the rifle
+    // is held only its lower-body slice plays, so the arms keep the gun up.
+    slide: "Mixamo_RunningSlide",
   };
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -96,7 +99,7 @@
     // them the full-body locomotion clips still wrote the arms, and blending
     // two different arm poses is what twisted the aim.
     const lower = {};
-    for (const key of ["idle", "walk", "jog", "sprint", "jump", "jumpStart", "land", "crouch"]) {
+    for (const key of ["idle", "walk", "jog", "sprint", "jump", "jumpStart", "land", "crouch", "slide"]) {
       const src = groups[key];
       if (!src) continue;
       const g = new BABYLON.AnimationGroup(key + "Lower", scene);
@@ -116,7 +119,7 @@
     const holdRun = upperGroup("holdRun", runSource, 0, AIM_RUN);
     if (runSource) runSource.weight = 0;
 
-    for (const key of ["idle", "walk", "jog", "sprint", "jump", "jumpStart", "land", "crouch"]) {
+    for (const key of ["idle", "walk", "jog", "sprint", "jump", "jumpStart", "land", "crouch", "slide"]) {
       const g = groups[key];
       if (!g) continue;
       g.stop();
@@ -124,7 +127,7 @@
       g.weight = key === "idle" ? 1 : 0;
     }
 
-    const weights = { idle: 1, walk: 0, jog: 0, sprint: 0, jump: 0, jumpStart: 0, land: 0, crouch: 0 };
+    const weights = { idle: 1, walk: 0, jog: 0, sprint: 0, jump: 0, jumpStart: 0, land: 0, crouch: 0, slide: 0 };
     let landTimer = 0;
     let jumpTimer = 0;
     let current = "idle";
@@ -174,7 +177,7 @@
       if (landTimer > 0) landTimer = Math.max(0, landTimer - dt);
       if (groups.jump) groups.jump.speedRatio = 1;
 
-      const target = { idle: 0, walk: 0, jog: 0, sprint: 0, jump: 0, jumpStart: 0, land: 0, crouch: 0 };
+      const target = { idle: 0, walk: 0, jog: 0, sprint: 0, jump: 0, jumpStart: 0, land: 0, crouch: 0, slide: 0 };
       if (!grounded) {
         target.jumpStart = jumpTimer > 0 ? 1 : 0;
         target.jump = jumpTimer > 0 ? 0 : 1;
@@ -200,7 +203,7 @@
       // only the legs change.
       if (grounded && slide > 0.02) {
         for (const key of Object.keys(target)) target[key] *= 1 - slide;
-        target.crouch = slide;
+        target.slide = slide;
       }
 
       const k = 1 - Math.exp(-14 * dt);
@@ -262,9 +265,12 @@
       // so the legs scissor under the body instead of gliding. A slide-jump
       // keeps it near authored speed: this is a pose, not a run.
       setRatio("crouch", crouchJump > 0.5 ? 1.05 : clamp(speed / 2.4, 0.7, 1.9));
+      // Mixamo's slide is authored at running pace; play it a little faster so
+      // it reads as a slide inside the controller's 0.9 s window.
+      setRatio("slide", crouchJump > 0.5 ? 1 : clamp(1.15 + speed * 0.04, 1.15, 1.5));
       if (groups.idle) groups.idle.speedRatio = 1;
 
-      current = target.jumpStart > 0.5 ? "takeoff" : target.jump ? "air" : target.crouch > 0.5 ? "slide" : target.land ? "landing" : target.sprint > target.jog ? "sprint" : target.jog > target.walk ? "jog" : target.walk > 0.4 ? "walk" : "idle";
+      current = target.jumpStart > 0.5 ? "takeoff" : target.jump ? "air" : target.slide > 0.5 ? "slide" : target.land ? "landing" : target.sprint > target.jog ? "sprint" : target.jog > target.walk ? "jog" : target.walk > 0.4 ? "walk" : "idle";
       return current;
     }
 

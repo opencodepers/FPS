@@ -8,6 +8,9 @@
 
   const DEFAULTS = {
     quality: "auto",     // "auto" follows the detected profile
+    fov: 74,             // horizontal degrees
+    sharpness: 0,        // percent of extra resolve (unsharp) sharpening
+    colourblind: "off",  // off | protanopia | deuteranopia | tritanopia
     motionBlur: true,
     shafts: true,
     heat: true,
@@ -79,6 +82,7 @@
 
   // Numeric settings and the range each one accepts.
   const RANGES = {
+    fov: [60, 120], sharpness: [0, 100],
     volume: [0, 1], sfx: [0, 1], music: [0, 1],
     sensitivity: [0.2, 3], adsSensitivity: [0.3, 2],
     padSensitivity: [0.3, 2.5], padDeadzone: [0.05, 0.4], padTrigger: [0.1, 0.8],
@@ -97,6 +101,7 @@
   ];
 
   const ENUMS = {
+    colourblind: ["off", "protanopia", "deuteranopia", "tritanopia"],
     dmgAnimation: ["float", "pop", "minimal"],
     dmgGrouping: ["individual", "combined"],
     cxShape: ["cross", "dot", "ring", "burst"],
@@ -126,7 +131,7 @@
   function sanitize(raw) {
     const s = Object.assign({}, DEFAULTS);
     if (!raw || typeof raw !== "object") return s;
-    if (["auto", "low", "balanced", "ultra"].indexOf(raw.quality) >= 0) s.quality = raw.quality;
+    if (["auto", "low", "balanced", "ultra", "rtx"].indexOf(raw.quality) >= 0) s.quality = raw.quality;
     for (const k of BOOLS) {
       if (typeof raw[k] === "boolean") s[k] = raw[k];
     }
@@ -189,6 +194,10 @@
     } catch (e) { s = Object.assign({}, DEFAULTS); }
 
     const listeners = [];
+    // Effect overrides rebuild the post pipeline, so only push them when the
+    // set actually changed. Otherwise every slider tick would rebuild it.
+    let effectsTarget = null;
+    let effectsSig = "";
 
     function save() {
       try { if (store) store.setItem(KEY, JSON.stringify(s)); } catch (e) { /* quota */ }
@@ -208,7 +217,17 @@
           if (!s.motionBlur) effects.motionBlur = 0;
           if (!s.shafts) effects.shafts = 0;
           if (!s.heat) effects.heat = 0;
-          quality.setOptions(effects);
+          const sig = JSON.stringify(effects);
+          if (quality !== effectsTarget || sig !== effectsSig) {
+            effectsTarget = quality;
+            effectsSig = sig;
+            quality.setOptions(effects);
+          }
+        }
+        // FOV, sharpening and colour correction have their own live path so a
+        // slider drag does not rebuild the whole post chain every tick.
+        if (quality.setLook) {
+          quality.setLook({ sharpness: s.sharpness, colourblind: s.colourblind });
         }
       }
       const audio = window.__audio;
@@ -224,6 +243,7 @@
         if (player.setAdsSensitivity) player.setAdsSensitivity(s.adsSensitivity);
         if (player.setInvertY) player.setInvertY(s.invertY);
         if (player.setPadSensitivity) player.setPadSensitivity(s.padSensitivity);
+        if (player.setFov) player.setFov(s.fov);
       }
       const pads = window.__gamepads;
       if (pads && pads.setOptions) {
@@ -252,7 +272,7 @@
     function set(key, value) {
       if (!(key in DEFAULTS)) return get();
       if (key === "quality") {
-        if (["auto", "low", "balanced", "ultra"].indexOf(value) < 0) return get();
+        if (["auto", "low", "balanced", "ultra", "rtx"].indexOf(value) < 0) return get();
         s.quality = value;
       } else if (typeof DEFAULTS[key] === "boolean") {
         s[key] = !!value;
