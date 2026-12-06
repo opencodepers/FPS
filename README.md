@@ -1,4 +1,4 @@
-# Shatter Sling — Babylon.js
+# Shatterstring — Babylon.js
 
 A 3v3 shield-core arena. Break an enemy shield, take the Shards it pays out, and
 spend them on a shot that ignores shields. Built around the character that ships
@@ -633,8 +633,8 @@ Open the game with a room name and the same room on a second machine — up to
 eight operators, split across the two teams by arrival order:
 
 ```
-https://opencodepers.github.io/FPS/?mp=main               # yourself
-https://opencodepers.github.io/FPS/?mp=main&name=BRAVO    # anyone else
+https://opencodepers.github.io/shatterstring/?mp=main               # yourself
+https://opencodepers.github.io/shatterstring/?mp=main&name=BRAVO    # anyone else
 ```
 
 There is no game server. Multiplayer runs on **Supabase Realtime**: a room is a

@@ -9,10 +9,10 @@ import os
 import bpy
 from mathutils import Matrix, Vector
 
-CHAR = r"C:\Users\sophi\fps\game-ready\quaternius_mannequin.glb"
-GUN = r"C:\Users\sophi\fps\game-ready\pirate_rifle.glb"
-OUT = r"C:\Users\sophi\fps\game-ready\character_rifle.glb"
-BLEND = r"C:\Users\sophi\fps\game-ready\character_rifle.blend"
+CHAR = r"C:\Users\sophi\shatterstring\game-ready\quaternius_mannequin.glb"
+GUN = r"C:\Users\sophi\shatterstring\game-ready\pirate_rifle.glb"
+OUT = r"C:\Users\sophi\shatterstring\game-ready\character_rifle.glb"
+BLEND = r"C:\Users\sophi\shatterstring\game-ready\character_rifle.blend"
 
 report = {}
 

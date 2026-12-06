@@ -9,8 +9,8 @@ so the rifle can be fitted to the hand from real numbers instead of guesses.
 import bpy
 from mathutils import Vector
 
-CHAR = r"C:\Users\sophi\fps\game-ready\quaternius_mannequin.glb"
-GUN = r"C:\Users\sophi\fps\game-ready\pirate_rifle.glb"
+CHAR = r"C:\Users\sophi\shatterstring\game-ready\quaternius_mannequin.glb"
+GUN = r"C:\Users\sophi\shatterstring\game-ready\pirate_rifle.glb"
 
 
 def clear():

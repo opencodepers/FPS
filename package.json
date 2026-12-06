@@ -1,9 +1,9 @@
 {
-  "name": "shatter-sling",
+  "name": "shatterstring",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shatter Sling: 3v3 shield-core arena on Babylon.js",
+  "description": "Shatterstring: shield-core arena on Babylon.js",
 
   "scripts": {
     "start": "node server.mjs",

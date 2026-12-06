@@ -16,7 +16,7 @@ import os
 
 import bpy
 
-OUT = r"C:\Users\sophi\fps\game-ready\character_rifle.glb"
+OUT = r"C:\Users\sophi\shatterstring\game-ready\character_rifle.glb"
 
 for img in list(bpy.data.images):
     if img.users == 0 or img.name not in {"Render Result", "Viewer Node"}:
