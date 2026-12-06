@@ -549,6 +549,40 @@
       }
     }
 
+    // ---- swinging doors ---------------------------------------------------
+    // A real leaf in every room doorway. Non-colliding on purpose: the bots
+    // walk the corridor without path-finding, and a shut door would grid them
+    // against the frame. The leaf opens when the camera gets close.
+    const doorLeaves = [];
+    for (const room of ROOMS) {
+      const east = room.x0 > 0;
+      const x = east ? HALL : -HALL;
+      const mid = (room.z0 + room.z1) / 2;
+      const hinge = new BABYLON.TransformNode("door.hinge." + (serial++), scene);
+      hinge.position.set(x, 0, mid - DOOR / 2);
+      const leaf = BABYLON.MeshBuilder.CreateBox("door.leaf." + (serial++), {
+        width: 0.07, height: 2.02, depth: DOOR - 0.08,
+      }, scene);
+      leaf.position.set(0, 1.03, (DOOR - 0.08) / 2 + 0.03);
+      leaf.material = MAT.wallDark;
+      leaf.parent = hinge;
+      leaf.receiveShadows = true;
+      meshes.push(leaf);
+      doorLeaves.push({ hinge, x, z: mid, open: 0, sign: east ? -1 : 1 });
+    }
+    scene.onBeforeRenderObservable.add(() => {
+      const cam = scene.activeCamera;
+      if (!cam) return;
+      const p = cam.globalPosition || cam.position;
+      for (const d of doorLeaves) {
+        const dx = p.x - d.x;
+        const dz = p.z - d.z;
+        const want = dx * dx + dz * dz < 7 ? 1 : 0;
+        d.open += (want - d.open) * 0.13;
+        d.hinge.rotation.y = d.sign * d.open * Math.PI * 0.48;
+      }
+    });
+
     // Columns where the partitions meet the corridor: the frame of the building.
     for (let i = 1; i < BANDS.length - 1; i++) {
       for (const side of [-1, 1]) {
@@ -664,6 +698,25 @@
     ], MAT.metal, { hp: 2, kind: "metal", pieces: 4, hex: "#8e969e" });
     chair(-2.6, 7.4, -1);
     chair(2.8, 12.4, 1);
+
+    // Suspended ceiling tiles inside the rooms. The corridor stays open so the
+    // chase camera has nothing to fight with, and the tiles are inert meshes:
+    // js/world-juice.js drops them when a blast goes off underneath.
+    for (const room of ROOMS) {
+      const cx = (room.x0 + room.x1) / 2;
+      const cz = (room.z0 + room.z1) / 2;
+      for (let i = 0; i < 2; i++) {
+        for (let j = 0; j < 2; j++) {
+          const tile = BABYLON.MeshBuilder.CreateBox("ceilTile." + (serial++), {
+            width: 1.45, height: 0.05, depth: 1.45,
+          }, scene);
+          tile.position.set(cx + (i - 0.5) * 1.6, 2.82, cz + (j - 0.5) * 1.6);
+          tile.material = MAT.tile;
+          tile.receiveShadows = true;
+          meshes.push(tile);
+        }
+      }
+    }
 
     // Hanging lights and beams: the building's top, kept open so the chase
     // camera never has a ceiling to fight with.

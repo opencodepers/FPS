@@ -48,6 +48,11 @@
       .tkg-score { display:flex; justify-content:space-between; gap:12px;
         color:var(--daisy); font:800 11px var(--body); letter-spacing:.14em; }
       .tkg-score em { color:var(--sun); font-style:normal; }
+      .tkg-moves { display:grid; grid-template-columns:1fr 1fr; gap:5px 14px;
+        margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); }
+      .tkg-moves span { display:flex; justify-content:space-between; gap:8px;
+        color:var(--mute); font:700 9px var(--body); letter-spacing:.11em; }
+      .tkg-moves b { color:var(--sun); font:800 10px var(--body); letter-spacing:.08em; }
       .tkg-panel button { margin-top:18px; width:100%; padding:11px; border:1px solid var(--line);
         background:var(--violet); color:#1a1030; font:800 11px var(--body); letter-spacing:.18em;
         cursor:pointer; clip-path:var(--cut-in); }
@@ -70,6 +75,14 @@
       '<p>Stop the meter in the middle. Five throws. The bar is the arc, the middle is the money.</p>' +
       '<div class="tkg-meter"><i></i><b></b></div>' +
       '<div class="tkg-score"><span>THROW <em>1</em>/' + THROWS + '</span><span>SCORE <em id="tkg-total">0</em></span><span>BEST <em id="tkg-best">0</em></span></div>' +
+      '<div class="tkg-moves">' +
+      '<span>PERFECT THROW <b id="tkg-perfect">0</b></span>' +
+      '<span>SLAM <b id="tkg-slam">0</b></span>' +
+      '<span>SKYSTEP <b id="tkg-sky">0</b></span>' +
+      '<span>AIR PULL <b id="tkg-air">0</b></span>' +
+      '<span>SLAM LAUNCH <b id="tkg-launch">0</b></span>' +
+      '<span>BEST CHAIN <b id="tkg-chain">0</b></span>' +
+      '</div>' +
       '<button type="button" id="tkg-throw">THROW</button>' +
       '<button type="button" class="ghost" id="tkg-close">CLOSE</button></div>';
     document.body.appendChild(root);
@@ -88,6 +101,24 @@
     let last = 0;
 
     bestEl.textContent = String(best());
+
+    // The gallery doubles as the move log: every TK verb in one place, so a
+    // new player can see what the system can do before a match.
+    function paintMoves() {
+      const tk = window.__tkStats;
+      const l = tk && tk.line ? tk.line() : null;
+      const put = (id, n) => {
+        const el = root.querySelector("#" + id);
+        if (el) el.textContent = String(n || 0);
+      };
+      if (!l) return;
+      put("tkg-perfect", l.perfect);
+      put("tkg-slam", l.slams);
+      put("tkg-sky", l.skysteps);
+      put("tkg-air", l.airPulls);
+      put("tkg-launch", l.launches);
+      put("tkg-chain", l.chainBest);
+    }
 
     function frame(now) {
       if (!open) return;
@@ -110,6 +141,7 @@
       throwEl.textContent = "THROW";
       stepEl.innerHTML = "THROW <em>1</em>/" + THROWS;
       bestEl.textContent = String(best());
+      paintMoves();
       root.classList.add("on");
       last = 0;
       raf = requestAnimationFrame(frame);

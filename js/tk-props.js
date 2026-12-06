@@ -80,7 +80,7 @@
 
   // Three target plates on posts: a telekinesis range you can knock down with
   // a thrown crate. They reset like any other prop.
-  function target(scene, arena, destruction, at, i) {
+  function target(scene, arena, destruction, at, i, height) {
     const post = BABYLON.MeshBuilder.CreateCylinder("tkTargetPost" + i, { height: 0.9, diameter: 0.08 }, scene);
     post.position.copyFrom(at);
     post.position.y = 0.45;
@@ -89,7 +89,7 @@
     const plate = BABYLON.MeshBuilder.CreateCylinder("tkTarget" + i, { height: 0.07, diameter: 0.8, tessellation: 20 }, scene);
     plate.rotation.x = Math.PI / 2;
     plate.position.copyFrom(at);
-    plate.position.y = 1.15;
+    plate.position.y = height == null ? 1.15 : height;
     plate.material = mat(scene, "tkTargetMat" + i, i % 2 ? "#8d6bff" : "#ffd27a", "#ffd27a");
     plate.metadata = { tkTag: "TARGET" };
     register(plate, arena, destruction, { hp: 0.9, kind: "wood", pieces: 5, hex: "#ffd27a", size: 0.22 });
@@ -115,10 +115,18 @@
     extinguisher(scene, arena, destruction, new BABYLON.Vector3(s.x - 5.4, 0.3, s.z - 2.4));
     lamp(scene, arena, new BABYLON.Vector3(s.x + 1.4, 0, s.z - 7.8));
     lamp(scene, arena, new BABYLON.Vector3(s.x - 2.6, 0, s.z - 7.2));
-    // The range: three plates in a row behind the spawn.
+    // The range: three plates in a row behind the spawn, plus two high plates
+    // that only answer a charged arc, and a skystep block to practise on.
     for (let i = 0; i < 3; i++) {
       target(scene, arena, destruction, new BABYLON.Vector3(s.x - 2.4 + i * 2.4, 0, s.z - 10.5), i);
     }
+    target(scene, arena, destruction, new BABYLON.Vector3(s.x + 1.8, 0, s.z - 13.6), 10, 2.35);
+    target(scene, arena, destruction, new BABYLON.Vector3(s.x - 4.8, 0, s.z - 13.2), 11, 2.75);
+    const block = BABYLON.MeshBuilder.CreateBox("tkStepBlock", { width: 1.2, height: 0.55, depth: 0.9 }, scene);
+    block.position.set(s.x - 2.6, 0.275, s.z - 7.6);
+    block.material = mat(scene, "tkStepMat", "#4a3c78", "#8d6bff");
+    block.metadata = { tkTag: "STEP" };
+    register(block, arena, destruction, { hp: 4, kind: "wood", pieces: 6, hex: "#8d6bff", size: 0.42 });
     return { barrels };
   };
 })();

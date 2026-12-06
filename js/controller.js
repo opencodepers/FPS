@@ -272,6 +272,7 @@
         if (!state.grounded && state.airTime > 0.12) {
           state.justLanded = true;
           state.landSpeed = clamp(fall / 8, 0, 1.6);
+          if (window.__audio && window.__audio.effort) window.__audio.effort("land", state.landSpeed);
           camShake = 0.18 + 0.32 * state.landSpeed;
           state.landDip = 0.06 + 0.1 * state.landSpeed;
         }
@@ -457,7 +458,21 @@
         if (state.slide > 0) state.slide = 0;
         vel.x *= 1.02;
         vel.z *= 1.02;
-        vel.y = JUMP_SPEED;
+        // Skystep: a jump taken off a TK-dropped prop clears higher, and a
+        // moving prop hands its momentum to the jump.
+        const step = window.__tkStep;
+        const surf = window.__tkSurf;
+        const stepped = !!step && performance.now() - step.at < 700;
+        vel.y = JUMP_SPEED * (stepped ? 1.16 : 1);
+        if (surf && performance.now() - surf.at < 250) {
+          vel.x += surf.vx * 0.45;
+          vel.z += surf.vz * 0.45;
+        }
+        if (stepped) {
+          window.__tkStep = null;
+          if (window.__audio && window.__audio.whoosh) window.__audio.whoosh();
+        }
+        if (window.__audio && window.__audio.effort) window.__audio.effort("jump", 0.5);
         state.grounded = false;
         state.coyoteTimer = 0;
         state.jumpBufferTimer = 0;
@@ -658,7 +673,7 @@
       // the view breathes with the run and drops on touchdown, and aiming eases
       // most of it away so a shot stays steady.
       state.bob = (state.bob + dt * state.speed * 2.6) % (Math.PI * 2);
-      const bobAmt = (state.grounded ? Math.min(1, state.speed / SPRINT_SPEED) : 0) * (1 - 0.7 * aim);
+      const bobAmt = (state.grounded ? Math.min(1, state.speed / SPRINT_SPEED) : 0) * (1 - aim);
       const bobY = Math.sin(state.bob) * 0.03 * bobAmt;
       const bobX = Math.sin(state.bob * 0.5) * 0.026 * bobAmt;
       state.landDip = Math.max(0, state.landDip - dt * 3.2);

@@ -34,6 +34,8 @@
     grabToggle: false,       // false: hold to carry; true: press to carry, press to throw
     carrySway: true,         // the prop lags behind your turn
     carrySensitivity: 1,     // look scale while carrying
+    shakeScale: 1,           // screen shake, 0 disables
+    streamer: false,         // hide names on the gate and hub
 
     // ---- combat feedback: hit confirmations -------------------------------
     hitmarkers: true,
@@ -95,6 +97,7 @@
     padSensitivity: [0.3, 2.5], padDeadzone: [0.05, 0.4], padTrigger: [0.1, 0.8],
     hudOpacity: [0.25, 1], hudScale: [0.75, 1.35],
     carrySensitivity: [0.3, 1.5],
+    shakeScale: [0, 1],
     hitScale: [0.5, 2], hitRotation: [-45, 45], hitDuration: [60, 400], hitOpacity: [0.2, 1],
     dmgScale: [0.5, 2], dmgDuration: [300, 1600],
     lowHealthAt: [0.1, 0.6],
@@ -121,7 +124,7 @@
     "dmgNumbers", "dmgTotal",
     "dmgDirection", "enemyHealth", "shieldBreakFx", "lowHealthWarn", "multikill", "killfeed",
     "crosshair", "cxDynamic", "minimap",
-    "tkHud", "propMarkers", "grabToggle", "carrySway",
+    "tkHud", "propMarkers", "grabToggle", "carrySway", "streamer",
   ];
 
   const COLOR_RE = /^#[0-9a-f]{6}$/i;

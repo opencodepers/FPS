@@ -403,6 +403,110 @@
       tone({ type: "triangle", f0: 1320, f1: 420, dur: 0.26, gain: 0.16 });
     }
 
+    // Duck the whole mix under a big moment, then bring it back.
+    function duck(ms, depth) {
+      if (!ctx || !master || muted) return false;
+      const t = ctx.currentTime;
+      const to = Math.max(0.0001, volume * (depth == null ? 0.55 : depth));
+      try {
+        master.gain.cancelScheduledValues(t);
+        master.gain.setValueAtTime(Math.max(0.0001, master.gain.value), t);
+        master.gain.linearRampToValueAtTime(to, t + 0.02);
+        master.gain.linearRampToValueAtTime(volume, t + (ms == null ? 180 : ms) / 1000);
+      } catch (e) { /* context closed */ }
+      return true;
+    }
+
+    // A kill chime: each operator owns a base note, each chain link steps up.
+    function killChime(operatorId, streak) {
+      if (!ctx || muted) return false;
+      const bases = { aegis: 392, kestrel: 494, vane: 349, nomad: 440, halcyon: 523, obsidian: 294 };
+      const base = bases[operatorId] || 440;
+      const step = Math.max(0, (streak || 1) - 1) * 46;
+      tone({ type: "triangle", f0: base + step, f1: base + step + 60, dur: 0.14, gain: 0.11 });
+      tone({ type: "sine", f0: base * 1.5 + step, f1: base * 1.5 + step, dur: 0.2, gain: 0.06, delay: 0.05 });
+      return true;
+    }
+
+    // A room tone bed: 58 Hz plus a breath of filtered noise, looped.
+    let roomSrc = null, roomNoise = null, roomGain = null;
+    function roomBed(on) {
+      if (!ctx || muted) return false;
+      if (!on) {
+        if (roomGain) { try { roomGain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + 0.4); } catch (e) {} }
+        const src = roomSrc, n = roomNoise, g = roomGain;
+        roomSrc = roomNoise = roomGain = null;
+        setTimeout(() => { try { src && src.stop(); n && n.stop(); g && g.disconnect(); } catch (e) {} }, 500);
+        return true;
+      }
+      if (roomSrc) return true;
+      roomGain = ctx.createGain();
+      roomGain.gain.value = 0.014;
+      roomGain.connect(master);
+      roomSrc = ctx.createOscillator();
+      roomSrc.type = "sine";
+      roomSrc.frequency.value = 58;
+      roomSrc.connect(roomGain);
+      roomSrc.start();
+      const len = ctx.sampleRate * 2;
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const d = buf.getChannelData(0);
+      let last = 0;
+      for (let i = 0; i < len; i++) { last = (last + (Math.random() * 2 - 1) * 0.02) * 0.985; d[i] = last; }
+      roomNoise = ctx.createBufferSource();
+      roomNoise.buffer = buf; roomNoise.loop = true;
+      const lp = ctx.createBiquadFilter(); lp.type = "lowpass"; lp.frequency.value = 240;
+      const ng = ctx.createGain(); ng.gain.value = 0.05;
+      roomNoise.connect(lp); lp.connect(ng); ng.connect(roomGain);
+      roomNoise.start();
+      return true;
+    }
+
+    function bell() {
+      if (!ctx || muted) return false;
+      tone({ type: "triangle", f0: 880, f1: 880, dur: 0.8, gain: 0.14 });
+      tone({ type: "sine", f0: 1320, f1: 1310, dur: 0.7, gain: 0.08, delay: 0.02 });
+      return true;
+    }
+
+    function casing(pos) {
+      if (!ctx || muted) return false;
+      return tone({ type: "square", f0: 1500 + Math.random() * 700, f1: 700, dur: 0.05, gain: 0.035, pos });
+    }
+
+    // Effort: a short, low grunt under a jump or a heavy landing.
+    function effort(kind, strength) {
+      if (!ctx || muted) return false;
+      const k = Math.max(0.2, Math.min(1, strength == null ? 0.5 : strength));
+      noise({ dur: kind === "land" ? 0.16 : 0.1, type: "bandpass", f0: kind === "land" ? 240 : 320, q: 1.1, gain: 0.05 * k });
+      return true;
+    }
+
+    // Distant battle bed: far rifle cracks at a lazy cadence.
+    let ambTimer = 0;
+    function ambience(on) {
+      if (!ctx) return false;
+      if (!on) { clearTimeout(ambTimer); ambTimer = 0; return true; }
+      if (ambTimer) return true;
+      const tick = () => {
+        if (!ctx || muted) { ambTimer = setTimeout(tick, 2000); return; }
+        const a = Math.random() * Math.PI * 2;
+        const d = 22 + Math.random() * 14;
+        noise({ dur: 0.12, type: "lowpass", f0: 420, gain: 0.05,
+          pos: { x: Math.cos(a) * d, y: 1.4, z: Math.sin(a) * d } });
+        ambTimer = setTimeout(tick, 1500 + Math.random() * 3200);
+      };
+      ambTimer = setTimeout(tick, 1200);
+      return true;
+    }
+
+    // A short breath under sustained sprinting.
+    function breath() {
+      if (!ctx || muted) return false;
+      noise({ dur: 0.24, type: "bandpass", f0: 520, q: 0.9, gain: 0.045 });
+      return true;
+    }
+
     // ---- telekinesis -----------------------------------------------------
     // A low hum while a prop is held: the weight sets the pitch, so a crate and
     // a desk are heard before they are seen. One oscillator, faded in and out.
@@ -569,6 +673,7 @@
       reload, reloadFor, switchTo, step, hurt, dissolve,
       confirm, elim, lowHp, shieldBreak,
       carryStart, carryStop, propThump, throwProp, whoosh,
+      duck, killChime, breath, roomBed, bell, casing, effort, ambience,
       setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume, setSpace,
       get space() { return spaceKind; },
       get volume() { return volume; },

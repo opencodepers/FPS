@@ -588,6 +588,8 @@
           range("hudScale", "HUD SCALE") +
           toggle("minimap", "MINIMAP") +
           toggle("tkHud", "TELEKINESIS HUD") +
+          toggle("streamer", "STREAMER MODE") +
+          range("shakeScale", "SCREEN SHAKE") +
           "</div>" +
           '<p class="hub-note">HUD scale and opacity apply to the match HUD. The menu always stays legible.</p>';
       }

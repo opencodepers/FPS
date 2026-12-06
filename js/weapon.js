@@ -1172,7 +1172,8 @@
       // frame, so a decaying random offset here reads as an impulse and is
       // overwritten next frame.
       if (shake > 0) {
-        shakeOff.set((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake * 0.6, (Math.random() - 0.5) * shake);
+        const ss = window.__settings && window.__settings.get ? window.__settings.get().shakeScale : 1;
+        shakeOff.set((Math.random() - 0.5) * shake * ss, (Math.random() - 0.5) * shake * 0.6 * ss, (Math.random() - 0.5) * shake * ss);
         camera.position.addInPlace(shakeOff);
         shake = Math.max(0, shake - dt * SHAKE_DECAY * shake - dt * 0.02);
       }

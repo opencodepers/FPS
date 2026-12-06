@@ -612,6 +612,10 @@
     }
     player = window.createPlayer(scene, camera, arena.colliders, arena.spawn, arena.slopes);
     window.__player = player;
+  // Post layers (js/feel.js, js/world-juice.js) read the live scene and camera.
+  window.__scene = scene;
+  window.__camera = camera;
+  window.__arena = arena;
     // Mouse look only exists now: re-apply so saved sensitivity is live.
     if (settings) settings.apply();
     window.__anim = animator;

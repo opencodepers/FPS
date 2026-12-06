@@ -65,6 +65,9 @@
       n.pos.copyFrom(point);
       n.pos.x += (Math.random() - 0.5) * 0.4;
       n.pos.z += (Math.random() - 0.5) * 0.4;
+      // Nearer hits read bigger; far ones shrink instead of staying shouty.
+      const cam = scene.activeCamera || camera;
+      n.distScale = cam ? Math.max(0.62, 1 - BABYLON.Vector3.Distance(point, cam.position) / 55) : 1;
       paint(n, amount, kind, s, prefix, life);
       return n;
     }
@@ -180,7 +183,7 @@
         n.el.style.left = projected.x.toFixed(1) + "px";
         n.el.style.top = projected.y.toFixed(1) + "px";
         n.el.style.opacity = String(Math.max(0, 1 - k * k * k));
-        n.el.style.transform = "translate(-50%,-50%) scale(" + scale.toFixed(2) + ")";
+        n.el.style.transform = "translate(-50%,-50%) scale(" + (scale * (n.distScale || 1)).toFixed(2) + ")";
       }
       if (dirTimer > 0) {
         dirTimer -= dt;

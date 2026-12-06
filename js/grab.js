@@ -58,6 +58,7 @@
       carryMeta: document.getElementById("tk-carry-meta"),
       power: document.getElementById("tk-power-fill"),
       touch: document.getElementById("tk-touch"),
+      combo: document.getElementById("tk-combo"),
     };
 
     let held = null;
@@ -68,10 +69,13 @@
     let lastThrown = null;
     let lastThrownAt = 0;
     let selfPullCd = 0;
+    let combo = 0;
+    let comboT = 0;
     let scanIn = 0;
     let toastIn = 0;
     let trailAt = 0;
     const flying = [];
+    const platforms = [];   // props deliberately dropped as stand-on steps
     const dir = new BABYLON.Vector3();
     const point = new BABYLON.Vector3();
     const tmp = new BABYLON.Vector3();
@@ -243,7 +247,9 @@
     // dotted line (a plain line, but it reads as an arc) with a landing ring.
     function paintPreview(weight, charge) {
       ensurePreview();
-      const power = 0.55 + 0.45 * Math.min(1, charge);
+      const c = Math.min(1, charge);
+      const perfect = c >= 0.92;
+      const power = (0.55 + 0.45 * c) * (perfect ? 1.12 : 1);
       const rules = modeRules();
       const g = GRAVITY * (rules && rules.gravity ? rules.gravity : 1);
       const speed = THROW * weight.throw * power * mods().throw;
@@ -253,7 +259,14 @@
         player.state.pos.y + 0.9,
         player.state.pos.z + Math.cos(f) * (held ? held.reach : HOLD)
       );
-      const v = new BABYLON.Vector3(Math.sin(f) * speed, LIFT * weight.lift * (0.7 + 0.3 * power), Math.cos(f) * speed);
+      // Match release exactly: the throw uses the camera direction (pitch
+      // included) plus the same lift, so an upward aim lands where the arc says.
+      const aimDir = camera.getDirection(BABYLON.Axis.Z).normalize();
+      const v = aimDir.scale(speed);
+      v.y += LIFT * weight.lift * (0.7 + 0.3 * power);
+      if (landRing && landRing.material) {
+        landRing.material.emissiveColor = BABYLON.Color3.FromHexString(perfect ? "#fff3c4" : "#ffd27a");
+      }
       const pts = [from.clone()];
       const p = from.clone();
       let landed = false;
@@ -410,6 +423,23 @@
       if (!target) {
         if (!quiet) {
           if (recall()) return true;
+          // Air pull: with nothing under the reticle, a prop already in flight
+          // becomes an anchor and drags you toward it.
+          if (!player.state.grounded && flying.length) {
+            let best = null;
+            let bestD = DRAG_REACH;
+            for (const b of flying) {
+              const d = BABYLON.Vector3.Distance(b.mesh.position, player.state.pos);
+              if (d > 1.2 && d < bestD) { bestD = d; best = b; }
+            }
+            if (best) {
+              if (selfPull({ point: best.mesh.position.clone() })) {
+                say("AIR PULL");
+                if (window.__tkStats) window.__tkStats.record("airpull");
+                return true;
+              }
+            }
+          }
           const t = scanTargets()[0];
           if (t && !t.big && t.distance > REACH) return beginPull(t);
           if (t && !t.big) return selfPull(t);
@@ -460,21 +490,37 @@
       }
       if (forceDrop) {
         body.velocity.setAll(0);
+        // Air drop: put the prop under the feet as a platform to land on.
+        // This is the setup for a skystep, not a throw.
+        const airborne = !player.state.grounded && !player.state.down;
+        if (airborne) {
+          body.mesh.position.set(player.state.pos.x, Math.max(0.12, player.state.pos.y - 0.95), player.state.pos.z);
+          body.platformUntil = performance.now() + 2600;
+          platforms.push(body);
+        }
         syncCollider(body.mesh, body.collider);
         releaseSensitivity(body);
         if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
         if (destruction) destruction.hold(body.mesh, false);
-        say("DROPPED");
+        say(airborne ? "SKYSTEP" : "DROPPED");
+        if (airborne && window.__tkStats) window.__tkStats.record("skystep");
         paintHud();
         return true;
       }
-      const tap = (body.charge || 0) < 0.16;
-      const power = tap ? 0.42 : 0.55 + 0.45 * Math.min(1, body.charge || 0);
+      const charge = Math.min(1, body.charge || 0);
+      const tap = charge < 0.16;
+      // Releasing in the top of the charge bar is a skill beat, not a bigger tap.
+      const perfect = !tap && charge >= 0.92;
       const crouch = player.state.slide > 0;
       // A live barrier feeds the throw; sprinting adds momentum.
       const barrier = window.__gadgets && window.__gadgets.state().barrier > 0;
       const momentum = 1 + Math.min(0.3, (player.state.speed || 0) * 0.03);
       dir.copyFrom(camera.getDirection(BABYLON.Axis.Z)).normalize();
+      // Looking down with a charged prop turns the throw into a slam. The chase
+      // camera only pitches about 13 degrees down, so the threshold has to sit
+      // inside that range or the move is unreachable.
+      const slam = !tap && charge > 0.3 && dir.y < -0.45;
+      const power = (tap ? 0.42 : 0.55 + 0.45 * charge) * (perfect ? 1.12 : 1);
       const speed = THROW * body.weight.throw * power * mods().throw * (crouch ? 0.8 : 1) * (barrier ? 1.15 : 1) * momentum;
       // Soft landing: dropping the prop under a fast fall puts a body between
       // you and the floor.
@@ -482,7 +528,14 @@
       if (falling) {
         body.mesh.position.set(player.state.pos.x, Math.max(0.12, player.state.pos.y - 0.7), player.state.pos.z);
         body.velocity.setAll(0);
-        say("CUSHIONED");
+        body.platformUntil = performance.now() + 2600;
+        platforms.push(body);
+        say("SKYSTEP");
+        if (window.__tkStats) window.__tkStats.record("skystep");
+      } else if (slam) {
+        body.velocity.set(dir.x * speed * 0.32, -17, dir.z * speed * 0.32);
+        body.slam = true;
+        if (window.__tkStats) window.__tkStats.record("slam");
       } else {
         body.velocity.scaleInPlace(0.45).addInPlace(dir.scale(speed));
         body.velocity.y += LIFT * body.weight.lift * (crouch ? 0.35 : (0.7 + 0.3 * power));
@@ -491,7 +544,8 @@
       body.radius = body.mesh.getBoundingInfo().boundingSphere.radiusWorld;
       body.mesh.metadata = Object.assign({}, body.mesh.metadata, {
         tkStrike: {
-          power: body.weight.power,
+          power: body.weight.power * (perfect ? 1.12 : 1),
+          combo: combo + 1,
           from: body.mesh.position.clone(),
           at: performance.now(),
         },
@@ -504,7 +558,16 @@
       if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
       if (window.__audio && window.__audio.throwProp) window.__audio.throwProp(body.weight.id, body.mesh.position);
       rumble(body.weight.rumble * 0.6);
-      say((tap ? "TOSSED" : "THROWN") + " — " + Math.round(power * 100) + "%");
+      if (perfect) {
+        say("PERFECT THROW — " + Math.round(power * 100) + "%");
+        if (window.__audio && window.__audio.killChime) window.__audio.killChime();
+        rumble(0.22);
+        if (window.__tkStats) window.__tkStats.record("perfect");
+      } else if (slam) {
+        say("SLAM");
+      } else {
+        say((tap ? "TOSSED" : "THROWN") + " — " + Math.round(power * 100) + "%");
+      }
       // A loud throw pulls the room's attention.
       if (window.__battle && window.__battle.hear) window.__battle.hear(body.mesh.position, 18);
       if (window.__tkStats) window.__tkStats.record("throw", { label: body.label, weight: body.weight.id, power });
@@ -561,6 +624,18 @@
         if (s.propMarkers !== false && window.__combat && window.__combat.hit) {
           window.__combat.hit({ prop: true, shield: !!info.shield, quiet: true });
         }
+        if (info.tk && (info.kind === "body" || info.broke || info.kill)) {
+          combo += 1;
+          comboT = 4;
+          if (window.__tkStats) window.__tkStats.record("chain", { n: combo });
+          if (ui.combo) {
+            ui.combo.textContent = "\u00d7" + combo + " CHAIN";
+            ui.combo.classList.add("on");
+            ui.combo.classList.remove("pop");
+            void ui.combo.offsetWidth;
+            ui.combo.classList.add("pop");
+          }
+        }
         if (window.__audio) {
           if (window.__audio.propThump) window.__audio.propThump(info.kind, info.at);
           else if (window.__audio.impact) window.__audio.impact(info.kind, info.at);
@@ -587,14 +662,22 @@
 
     addEventListener("keydown", (e) => {
       if (!window.__spGameStarted) return;
+      const keys = window.__keys;
+      const isDrop = keys ? keys.matches("interact", e) : e.code === "KeyE";
+      const isGrab = keys ? keys.matches("grab", e) : e.code === "KeyR";
+      // The interact key is the deliberate drop: in the air it plants the prop
+      // under your feet as a skystep platform instead of throwing it.
+      if (isDrop && held) { drop(); return; }
       // Switching weapons while carrying drops the prop where you stand.
       if (/^Digit[1-4]$/.test(e.code) && held) { drop(); return; }
-      if (e.code !== "KeyR" || e.repeat) return;
+      if (!isGrab || e.repeat) return;
       if (cfg().grabToggle) { if (held) release(); else grab(); }
       else if (!held) grab();
     });
     addEventListener("keyup", (e) => {
-      if (e.code !== "KeyR" || cfg().grabToggle) return;
+      const keys = window.__keys;
+      const isGrab = keys ? keys.matches("grab", e) : e.code === "KeyR";
+      if (!isGrab || cfg().grabToggle) return;
       if (held) release();
     });
     addEventListener("mousedown", (e) => {
@@ -652,6 +735,13 @@
       if (toastIn > 0) {
         toastIn -= dt;
         if (toastIn <= 0 && toast) toast.classList.remove("on");
+      }
+      if (comboT > 0) {
+        comboT -= dt;
+        if (comboT <= 0) {
+          combo = 0;
+          if (ui.combo) ui.combo.classList.remove("on");
+        }
       }
       if (window.__spGameStarted && !held && !pull) {
         scanIn -= dt;
@@ -749,6 +839,29 @@
         }
         if (pos.y < body.rest) {
           pos.y = body.rest;
+          if (body.slam && !body.slammed) {
+            body.slammed = true;
+            if (destruction && destruction.blast) destruction.blast(pos, 3.4, 3.2, 6);
+            if (window.__spBlast) window.__spBlast(pos, 3.4);
+            if (window.__audio && window.__audio.explosion) window.__audio.explosion(pos);
+            // Stand close to your own slam and it launches you. This is the
+            // rocket-jump read: the blast is a movement tool, not only damage.
+            const pl = player.state.pos;
+            const away = new BABYLON.Vector3(pl.x - pos.x, 0, pl.z - pos.z);
+            const d = away.length();
+            if (d < 4 && player.state.vel) {
+              if (d > 1e-3) away.scaleInPlace(1 / d);
+              else away.setAll(0);
+              const push = 1 - d / 4;
+              player.state.vel.x += away.x * 4.5 * push;
+              player.state.vel.z += away.z * 4.5 * push;
+              player.state.vel.y += 3.2 + 5.6 * push;
+              say("KINETIC LAUNCH");
+              if (window.__tkStats) window.__tkStats.record("launch");
+              rumble(0.4);
+            }
+            rumble(0.3);
+          }
           body.velocity.y *= -BOUNCE;
           body.velocity.x *= DRAG;
           body.velocity.z *= DRAG;
@@ -759,13 +872,24 @@
         if (pos.x < -LIMIT || pos.x > LIMIT) { pos.x = Math.max(-LIMIT, Math.min(LIMIT, pos.x)); body.velocity.x *= -BOUNCE; }
         if (pos.z < -LIMIT || pos.z > LIMIT) { pos.z = Math.max(-LIMIT, Math.min(LIMIT, pos.z)); body.velocity.z *= -BOUNCE; }
         syncCollider(body.mesh, body.collider);
-        // Prop surf: standing on a moving crate carries you with it.
+        // Prop surf: standing on a moving crate carries you with it, and the
+        // jump inherits its velocity through window.__tkSurf.
         const pl = player.state.pos;
-        if (body.velocity.lengthSquared() > 9
-          && Math.hypot(body.mesh.position.x - pl.x, body.mesh.position.z - pl.z) < 0.85
-          && pl.y > body.mesh.position.y - 0.2 && pl.y < body.mesh.position.y + 1.1) {
+        const top = body.mesh.getBoundingInfo().boundingBox.maximumWorld.y;
+        const onIt = Math.hypot(body.mesh.position.x - pl.x, body.mesh.position.z - pl.z) < 0.85
+          && pl.y > top - 0.28 && pl.y < top + 0.55;
+        if (onIt && player.state.grounded) {
+          window.__tkSurf = { vx: body.velocity.x, vz: body.velocity.z, at: performance.now() };
+        }
+        if (body.velocity.lengthSquared() > 9 && onIt) {
           pl.x += body.velocity.x * dt * 0.55;
           pl.z += body.velocity.z * dt * 0.55;
+        }
+        // Landed on a TK platform: the next jump is a skystep.
+        if (body.platformUntil && performance.now() < body.platformUntil && onIt) {
+          window.__tkStep = { at: performance.now() };
+        } else if (body.platformUntil && performance.now() >= body.platformUntil) {
+          body.platformUntil = 0;
         }
         // A short amber trail makes the path readable.
         if (trailAt <= 0 && body.velocity.lengthSquared() > 9) {
@@ -785,6 +909,18 @@
         }
       }
       if (trailAt <= 0) trailAt = 0.045;
+
+      // Platforms keep working after the body settles out of `flying`.
+      for (let i = platforms.length - 1; i >= 0; i--) {
+        const b = platforms[i];
+        if (!b.platformUntil || performance.now() >= b.platformUntil) { platforms.splice(i, 1); continue; }
+        const top = b.mesh.getBoundingInfo().boundingBox.maximumWorld.y;
+        const pl = player.state.pos;
+        if (Math.hypot(b.mesh.position.x - pl.x, b.mesh.position.z - pl.z) < 0.85
+          && pl.y > top - 0.28 && pl.y < top + 0.55) {
+          window.__tkStep = { at: performance.now() };
+        }
+      }
 
       paintHud();
     }

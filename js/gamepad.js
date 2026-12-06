@@ -133,8 +133,23 @@
       }
     }
 
+    // A short trigger pulse on ADS, where the browser supports trigger effects.
+    function trigger(strength) {
+      const p = pick();
+      if (!p || !p.vibrationActuator) return false;
+      try {
+        p.vibrationActuator.playEffect("trigger-rumble", {
+          duration: 90,
+          startDelay: 0,
+          weakMagnitude: Math.max(0, Math.min(1, strength == null ? 0.5 : strength)),
+          strongMagnitude: Math.max(0, Math.min(1, strength == null ? 0.5 : strength)),
+        });
+        return true;
+      } catch (e) { return false; }
+    }
+
     return {
-      poll, snapshot, rumble, setOptions, connected: () => !!pick(), MAP: B,
+      poll, snapshot, rumble, trigger, setOptions, connected: () => !!pick(), MAP: B,
       get deadzone() { return dead; }, get trigger() { return triggerAt; },
     };
   }

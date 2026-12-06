@@ -19,6 +19,7 @@
   function blank() {
     return {
       thrown: 0, kills: 0, catches: 0, breaks: 0,
+      perfect: 0, slams: 0, skysteps: 0, airPulls: 0, launches: 0, chainBest: 0,
       galleryBest: 0,
       bestPower: 0, bestLabel: "",
       fav: null, favN: 0,
@@ -83,6 +84,18 @@
         s.galleryBest = Math.max(s.galleryBest || 0, Number(d.score) || 0);
       } else if (kind === "hit") {
         if (d.broke) { s.breaks += 1; s.d.break += 1; }
+      } else if (kind === "perfect") {
+        s.perfect = (s.perfect || 0) + 1;
+      } else if (kind === "slam") {
+        s.slams = (s.slams || 0) + 1;
+      } else if (kind === "skystep") {
+        s.skysteps = (s.skysteps || 0) + 1;
+      } else if (kind === "airpull") {
+        s.airPulls = (s.airPulls || 0) + 1;
+      } else if (kind === "launch") {
+        s.launches = (s.launches || 0) + 1;
+      } else if (kind === "chain") {
+        s.chainBest = Math.max(s.chainBest || 0, Number(d.n) || 0);
       }
       save();
       return line();
@@ -106,6 +119,8 @@
       ensureDay();
       return {
         thrown: s.thrown, kills: s.kills, catches: s.catches, breaks: s.breaks,
+        perfect: s.perfect || 0, slams: s.slams || 0, skysteps: s.skysteps || 0,
+        airPulls: s.airPulls || 0, launches: s.launches || 0, chainBest: s.chainBest || 0,
         galleryBest: s.galleryBest || 0,
         favourite: s.fav, bestPower: +s.bestPower.toFixed(2), bestLabel: s.bestLabel,
         badge: s.badge, seasonTier: seasonTier(),

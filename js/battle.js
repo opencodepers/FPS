@@ -524,11 +524,20 @@
       // Death momentum: the body keeps travelling in the shot direction, pops
       // up slightly, then tumbles back down instead of sliding into the floor.
       const len = impulse ? Math.hypot(impulse.x, impulse.z) : 0;
+      // Which way the body turns depends on whether the shot came from the
+      // front, the back or the side, so kills do not all fold the same way.
+      let pose = "side";
+      if (len > 1e-4) {
+        const fx = Math.sin(bot.yaw), fz = Math.cos(bot.yaw);
+        const dot = (impulse.x * fx + impulse.z * fz) / len;
+        pose = dot < -0.35 ? "back" : dot > 0.35 ? "front" : "side";
+      }
       bot.fall = {
         vx: len > 1e-4 ? (impulse.x / len) * 3.4 : 0,
         vz: len > 1e-4 ? (impulse.z / len) * 3.4 : 0,
         vy: 1.5,
         spin: 1.3 + Math.random(),
+        pose,
       };
       if (window.__audio) window.__audio.shatter(new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1, bot.pos.z));
       // Dead fighters drop the rifle as a pickup you can take off the floor.
@@ -824,8 +833,10 @@
             bot.pos.z = Math.max(-PLAY_LIMIT + 0.1, Math.min(PLAY_LIMIT - 0.1, bot.pos.z));
           }
           const spin = f.spin * ease;
+          const pitch = f.pose === "front" ? 1.22 : -1.35;
+          const roll = f.pose === "side" ? 1.05 : 0.22;
           bot.root.rotationQuaternion = BABYLON.Quaternion.RotationYawPitchRoll(
-            bot.yaw + spin * 0.35, -1.3 * ease, 0.22 * ease + spin * 0.25
+            bot.yaw + spin * 0.35, pitch * ease, roll * ease + spin * 0.25
           );
           // The body lies on the floor, then bursts into pixels unless it is
           // being dragged (dragging holds the poof at the last moment).
@@ -1080,6 +1091,24 @@
     function explode(pos, radius, damage, force) {
       if (!started || !pos) return;
       const r = Math.max(1, radius || 5);
+      if (window.__spBlast) window.__spBlast(pos, r, damage, force);
+      // Barrels in the blast ring go off 120 ms apart, so a row reads as a
+      // chain instead of one flat bang.
+      if (!window.__spChain) {
+        const chain = [];
+        for (const m of scene.meshes) {
+          if (!m.metadata || !m.metadata.tkExplosive || !m.isEnabled()) continue;
+          const d = BABYLON.Vector3.Distance(m.position, pos);
+          if (d > 0.05 && d <= r + 1.1) chain.push(m);
+        }
+        chain.slice(0, 4).forEach((m, i) => setTimeout(() => {
+          if (!m.isEnabled()) return;
+          m.setEnabled(false);
+          window.__spChain = true;
+          try { explode(m.position.clone(), Math.max(3.5, r * 0.8), damage, force); }
+          finally { window.__spChain = false; }
+        }, 120 * (i + 1)));
+      }
       for (const bot of bots) {
         if (bot.benched) continue;
         const dx = bot.pos.x - pos.x;
@@ -1168,6 +1197,25 @@
     // ---- HUD --------------------------------------------------------------
     // A number that moved gets a one-shot pop; re-adding the class restarts it
     // even when two kills land inside the animation.
+    // Shard totals count up over a beat instead of snapping.
+    let shardAnim = null;
+    function paintShards(n) {
+      if (!el.shards) return;
+      if (shardAnim && shardAnim.to === n) return;
+      const from = Number(el.shards.textContent) || 0;
+      if (from === n) { el.shards.textContent = String(n); return; }
+      const t0 = performance.now();
+      shardAnim = { to: n };
+      const step = (now) => {
+        if (!shardAnim || shardAnim.to !== n) return;
+        const k = Math.min(1, (now - t0) / 240);
+        el.shards.textContent = String(Math.round(from + (n - from) * k));
+        if (k < 1) requestAnimationFrame(step);
+        else shardAnim = null;
+      };
+      requestAnimationFrame(step);
+    }
+
     function bump(node) {
       node.classList.remove("pop");
       void node.offsetWidth;
@@ -1180,7 +1228,7 @@
       if (el.tier) el.tier.textContent = f.core.tier;
       if (el.shield) el.shield.style.width = Math.round((f.shield / f.maxShield) * 100) + "%";
       if (el.hp) el.hp.style.width = Math.round((f.hp / f.maxHp) * 100) + "%";
-      if (el.shards) el.shards.textContent = String(f.shards);
+      paintShards(f.shards);
       const a = String(score[TEAM_A]);
       const b = String(score[TEAM_B]);
       if (el.scoreA) {

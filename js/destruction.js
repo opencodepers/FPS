@@ -35,6 +35,7 @@
     // Told when a thrown prop lands on something, so grab.js can answer with a
     // marker and a material sound.
     let hitHook = null;
+    const extraHooks = [];
 
     const props = [];
     const movers = [];       // props light enough to be knocked about
@@ -301,6 +302,13 @@
         return true;
       }
       chip(prop, at);
+      // Metal takes a hot dent: a brief orange glow where the hit landed.
+      if (prop.kind === "metal" && prop.mesh.material && prop.mesh.material.emissiveColor) {
+        const m = prop.mesh.material;
+        const old = m.emissiveColor.clone();
+        m.emissiveColor = BABYLON.Color3.FromHexString("#ff8a3c").scale(0.85);
+        setTimeout(() => { if (!m.isDisposed && !m.isDisposed()) m.emissiveColor = old; }, 130);
+      }
       if (prop.jig) kick(prop, dir, 1.4 + dmg * 0.6);
       if (fx && fx.dustPuff && prop.kind !== "glass") fx.dustPuff(at, 3, 0.45);
       return true;
@@ -404,13 +412,15 @@
         did = true;
       }
       let body = null;
+      // The grab layer stamps the weight class and launch point on the prop:
+      // heavy props hit harder, and a long throw loses some of its bite.
+      const meta = (mesh.metadata && mesh.metadata.tkStrike) || null;
       if (battle && battle.propHit) {
-        // The grab layer stamps the weight class and launch point on the prop:
-        // heavy props hit harder, and a long throw loses some of its bite.
-        const meta = (mesh.metadata && mesh.metadata.tkStrike) || null;
         let dmg = 22 + speed * 5;
         if (meta) {
           dmg *= meta.power || 1;
+          // A chain of clean prop hits pays off, capped so it cannot snowball.
+          dmg *= 1 + Math.min(0.4, 0.07 * Math.max(0, (meta.combo || 1) - 1));
           if (meta.from) dmg *= Math.max(0.55, 1 - BABYLON.Vector3.Distance(at, meta.from) / 40);
         }
         // Mode tuning: ranked keeps props as a finisher, not the whole plan.
@@ -426,8 +436,8 @@
         const out = battle.propHit(at, 1.35, Math.round(dmg), velocity);
         if (out && !out.miss && !out.friendly) { did = true; body = out; }
       }
-      if (did && hitHook) {
-        hitHook({
+      if (did) {
+        const info = {
           kind: body ? "body" : (propKind || "stone"),
           at: at.clone(),
           speed,
@@ -436,7 +446,11 @@
           // What broke, so a barrel can answer with a blast instead of debris.
           mesh: brokeMesh,
           broke: !!brokeMesh,
-        });
+          tk: !!meta,
+          killed: !!(body && body.killed),
+        };
+        if (hitHook) hitHook(info);
+        for (const h of extraHooks) h(info);
       }
       if (did && fx && fx.dustPuff) fx.dustPuff(at, 9, 1);
       return did;
@@ -578,6 +592,7 @@
       },
       setBattle: (b) => { battle = b || null; },
       setHitHook: (fn) => { hitHook = typeof fn === "function" ? fn : null; },
+      addHitHook: (fn) => { if (typeof fn === "function" && extraHooks.indexOf(fn) < 0) extraHooks.push(fn); },
       // True for a registered, still-standing prop — grab.js uses it to tell a
       // prop from static architecture, which is pickable but not liftable.
       hasProp: (mesh) => {
