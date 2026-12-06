@@ -129,7 +129,7 @@
     // Presentation copy lives here so the HUD, the end card and the tests all
     // say the same thing.
     function presentation() {
-      if (phase === "warmup") return { tag: "WARMUP", title: "FREE FIRE", note: "NO SCORE UNTIL DEPLOY" };
+      if (phase === "warmup") return { tag: "WARMUP", title: "FREE FIRE", note: "PRACTICE · NO SCORE" };
       if (phase === "countdown") return { tag: "DEPLOY", title: String(Math.max(1, Math.ceil(timer))), note: "SPAWN " + (spawn + 1) };
       if (phase === "live") return { tag: "LIVE", title: "", note: "" };
       if (phase === "roundEnd") return { tag: "ROUND", title: win === 0 ? "TEAM A" : win === 1 ? "TEAM B" : "DRAW", note: "NEXT ROUND IN " + Math.ceil(timer) };

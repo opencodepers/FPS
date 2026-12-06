@@ -83,6 +83,60 @@ check("bastion shard is devastating", S.shardDamage(S.fighter("bastion")) >= S.f
   check("bypass cannot break or pay", !out.broke && out.earned === 0);
 }
 
+// --- exposed window after a break ----------------------------------------
+{
+  const f = S.fighter("aegis");
+  let broke;
+  do { broke = S.damage(f, 11, { direct: true }); } while (!broke.broke);
+  check("break opens the exposed window", Math.abs(f.exposed - S.EXPOSE_TIME) < 0.001, "t=" + f.exposed);
+  const hp0 = f.hp;
+  const follow = S.damage(f, 10, { direct: true });
+  check("follow-up health damage is amplified", Math.abs((hp0 - f.hp) - 12.5) < 0.01, "hp loss=" + (hp0 - f.hp).toFixed(1));
+  check("damage result reports the exposed hit", follow.exposed === true);
+  check("the breaking hit does not get the bonus", broke.exposed === false);
+
+  const normal = S.fighter("aegis");
+  normal.broken = true;
+  normal.shield = 0;
+  normal.exposed = 0;
+  const n0 = normal.hp;
+  S.damage(normal, 10, { direct: true });
+  check("expired window returns normal damage", Math.abs((n0 - normal.hp) - 10) < 0.01);
+
+  const timed = S.fighter("aegis");
+  timed.broken = true;
+  timed.shield = 0;
+  timed.sinceHit = 0;
+  timed.exposed = S.EXPOSE_TIME;
+  S.tick(timed, S.EXPOSE_TIME + 0.1);
+  check("exposed window ticks down", timed.exposed === 0);
+  const t0 = timed.hp;
+  S.damage(timed, 10, { direct: true });
+  check("ticked-out window is not amplified", Math.abs((t0 - timed.hp) - 10) < 0.01);
+
+  const user = S.fighter("aegis");
+  check("exposed shard is stronger", S.shardDamage(user, true) > S.shardDamage(user, false),
+    S.shardDamage(user, false) + " -> " + S.shardDamage(user, true));
+  user.shards = 1;
+  const bonusDmg = S.spendShard(user, true);
+  check("spending into an exposed target pays the bonus", bonusDmg === S.shardDamage(user, true), "dmg=" + bonusDmg);
+
+  const reset = S.fighter("aegis");
+  reset.broken = true;
+  reset.exposed = 2;
+  S.reset(reset);
+  check("round reset clears exposure", reset.exposed === 0 && !reset.broken);
+}
+
+// --- break chain ----------------------------------------------------------
+{
+  check("first break has no chain bonus", S.chainBonus(1) === 0);
+  check("second break pays one bonus shard", S.chainBonus(2) === 1);
+  check("third and fourth breaks pay two", S.chainBonus(3) === 2 && S.chainBonus(4) === 2);
+  check("chain window is five seconds", S.CHAIN_WINDOW === 5);
+  check("chain bonus is capped", S.chainBonus(99) === 2);
+}
+
 // --- siphon --------------------------------------------------------------
 {
   const f = S.fighter("siphon");

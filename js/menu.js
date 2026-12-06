@@ -21,7 +21,7 @@
   // The loading brief used to be fixed copy: it said THE FRACTURE whichever map
   // the URL asked for. Fill it from the map this build is loading, plus the mode
   // and core actually in play.
-  const MAP_LABEL = { office: "THE OFFICE", island: "ISLAND RESORT", arena: "TEST ARENA" };
+  const MAP_LABEL = { arena: "TEST RANGE" };
   const setText = (id, text) => {
     const el = document.getElementById(id);
     if (el) el.textContent = text;
@@ -57,17 +57,12 @@
   function paintBrief() {
     const set = setText;
     const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
-    const map = window.__map || (MAP_LABEL[wanted] ? wanted : "office");
-    const label = MAP_LABEL[map] || MAP_LABEL.office;
+    const map = "arena";
+    const label = MAP_LABEL[map];
     set("ld-brief-title", label.replace(/\w\S*/g, (w) => w.charAt(0) + w.slice(1).toLowerCase()));
     set("ld-map", label);
-    let modeId = window.__spModeId || "tdm";
-    try { modeId = localStorage.getItem("shatter.mode") || modeId; } catch (e) { /* storage off */ }
-    const mode = window.SP_MODES && window.SP_MODES[modeId];
-    set("ld-mode", mode ? mode.name : "TEAM DEATHMATCH");
-    const solo = !!(mode && (mode.id === "ffa" || mode.id === "br"));
-    set("ld-squad", solo ? "SOLO · BOTS FILL" : "3 V 3 · BOTS FILL");
-    set("sp-deploy-meta", (mode ? mode.name : "TEAM DEATHMATCH") + " · " + (solo ? "SOLO" : "3 V 3") + " · SHIELD CORES");
+    // The lobby's mode chips own the deploy card copy (see paintLobbyMode);
+    // the brief only reports what is actually loading.
     const core = window.Shards && window.Shards.CORES && window.Shards.CORES[window.__spCore] ? window.__spCore : "aegis";
     set("ld-core", String(core).toUpperCase());
   }
@@ -198,6 +193,7 @@
     pause.hidden = true;
     lobby.hidden = false;
     showPage("play");
+    paintLobbyMode();
     refreshRooms();
   }
 
@@ -222,8 +218,45 @@
   });
   document.getElementById("sp-quests")?.addEventListener("click", () => showPage("quests"));
   document.querySelectorAll(".sp-back").forEach(button => button.addEventListener("click", () => showPage("play")));
-  start.addEventListener("click", () => beginGame());
-  document.getElementById("sp-duel")?.addEventListener("click", () => beginGame("duel"));
+  // One Play button: the mode chips decide where it goes. Private only opens
+  // the room setup, so a stray press can't drop you into an unnamed room.
+  start.addEventListener("click", () => {
+    if (lobbyMode === "duel") { beginGame("duel"); return; }
+    if (lobbyMode === "private") {
+      paintLobbyMode();
+      refreshRooms();
+      document.getElementById("sp-room-name")?.focus();
+      return;
+    }
+    beginGame();
+  });
+  // Mode selector: TDM and Duel deploy with Play; Private reveals the room list
+  // and name/rounds setup, so the lobby keeps a single primary action.
+  const modeRow = document.getElementById("sp-modes");
+  let lobbyMode = "tdm";
+  function paintLobbyMode() {
+    if (modeRow) {
+      modeRow.querySelectorAll("[data-mode]").forEach((b) => {
+        const on = b.dataset.mode === lobbyMode;
+        b.classList.toggle("is-active", on);
+        b.setAttribute("aria-selected", String(on));
+      });
+    }
+    const priv = document.getElementById("sp-private");
+    if (priv) priv.hidden = lobbyMode !== "private";
+    const name = document.getElementById("sp-mode-name");
+    if (name) name.textContent = lobbyMode === "duel" ? "DUEL 1V1" : lobbyMode === "private" ? "PRIVATE ROOM" : "TEAM DEATHMATCH";
+    const meta = document.getElementById("sp-deploy-meta");
+    if (meta) meta.textContent = lobbyMode === "duel" ? "NO BOTS · SHIELD CORES" : lobbyMode === "private" ? "NAME A ROOM · BEST-OF ROUNDS" : "SOLO · SHIELD CORES";
+  }
+  modeRow?.addEventListener("click", (e) => {
+    const chip = e.target.closest("[data-mode]");
+    if (!chip) return;
+    lobbyMode = chip.dataset.mode;
+    paintLobbyMode();
+    if (lobbyMode === "private") { refreshRooms(); document.getElementById("sp-room-name")?.focus(); }
+  });
+  paintLobbyMode();
 
   // Custom room: the name is the channel, the rounds ride along in presence so
   // everyone who joins plays the host's target score.
@@ -402,8 +435,6 @@
     paintIdentity();
     start.disabled = false;
     start.textContent = "PLAY!";
-    const duel = document.getElementById("sp-duel");
-    if (duel) duel.disabled = false;
     setTimeout(() => {
       loading.classList.add("is-gone");
       setTimeout(() => { loading.hidden = true; }, 550);

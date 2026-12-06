@@ -5,9 +5,11 @@ spend them on a shot that ignores shields. Built around the character that ships
 with Quaternius' **Universal Animation Library** (CC0).
 
 The character, its 53-bone skeleton and all 46 clips are authored together, so
-nothing is retargeted: the glTF animations play directly on their own rig. The
-character the game loads, `game-ready/character_rifle.glb`, adds one baked clip,
-`Aim_Run_Loop`, for 47 in total.
+the library plays directly on its own rig and nothing is retargeted at runtime.
+The character the game loads, `game-ready/character_rifle.glb`, adds one baked
+clip, `Aim_Run_Loop`, for 47 in total. Mixamo clips are retargeted onto the same
+skeleton offline (see [Mixamo clips](#mixamo-clips)), so either library plays on
+the character.
 
 ## Run
 
@@ -39,9 +41,12 @@ mesh stays disabled, and puts the original light intensities back.
 
 The lobby chrome is plain HTML/CSS over the canvas: season and quests on the
 left, the shield-core picker and its live stat block under them, the squad box
-bottom-left, and the deploy card bottom-right. Headings use Barlow Condensed and
-body copy uses Nunito, both loaded from Google Fonts with system fallbacks, so an
-offline build falls back to Arial Narrow and the system UI font.
+bottom-left, and the deploy card bottom-right. The interface uses two bundled
+faces: Namaku by Khurasan for headings, buttons and big numbers (CC BY-ND 3.0;
+attribution in `fonts/Namaku-LICENSE.txt`), and Outfit for body copy, HUD labels
+and small print (SIL OFL 1.1; `fonts/Outfit-OFL.txt`). Both are embedded as data
+URIs in `fonts/namaku.css` and `fonts/outfit.css` so they also load from
+`file://`, with system fallbacks for missing glyphs.
 
 ## Files
 
@@ -88,11 +93,52 @@ idle (plain, talking, torch), jog, sprint, walk, walk formal, crouch walk/idle,
 jump start/loop/land, push, swim, roll, sit, pick up, punch, pistol
 aim/idle/shoot/reload, sword attacks/idle, spell, dance, death, hits, interact.
 
-Clips are in-place and not retargeted. `js/animations.js` blends by speed and
-scales playback by the distance covered per stride (including the slope), and
-`js/footik.js` does the final per-foot placement on the ground. `Jump_Start`
-plays as the takeoff beat before the airborne loop, and `Crouch_Fwd_Loop` is the
-leg layer for a power slide, so both stay busy without new assets.
+Clips are in-place. `js/animations.js` blends by speed and scales playback by
+the distance covered per stride (including the slope), and `js/footik.js` does
+the final per-foot placement on the ground. `Jump_Start` plays as the takeoff
+beat before the airborne loop. The power slide is `Slide_RT`, a Mesh2Motion
+animation merged in by `tools/merge-m2m.py`: the merge gives it a real pelvis
+track from foot contact, so the hips sit at 0.10 m with the sole on the floor
+for the whole loop. `Crouch_Fwd_Loop` keeps the crouch legs through a
+slide-jump takeoff; `Slide_Start_RT`, `Slide_Exit_RT`, `Crouch_Idle_RT` and
+`Crouch_Walk_RT` ride along in the GLB for a phased slide and a crouch state.
+
+### Mesh2Motion clips
+
+[app.mesh2motion.org/retarget](https://app.mesh2motion.org/retarget/) retargets
+its CC0 library onto this rig in the browser. Export as GLB, either Contents
+option - both carry rotations only and leave the hips at standing height, so the
+export has to go through the merge:
+
+```bash
+blender -b -P tools/merge-m2m.py -- game-ready/character_rifle.glb assets/mesh2motion/<export>.glb <out.glb>
+```
+
+It matches bones after stripping punctuation (`DEF-spine.001` on the game rig is
+`DEF-spine001` in the export), bakes each `*_RT` action onto the rig, and writes
+the pelvis height from the lowest foot joint (0.10 m contact, measured from the
+grounded slide) instead of the missing source translation. Root travel and scale
+are dropped; the controller owns movement.
+
+### Mixamo clips
+
+The skeleton is Rigify-style (`DEF-*`), so a Mixamo clip needs one offline pass:
+
+1. `tools/prep-mixamo.py` strips the character down to a plain bind-pose mesh
+   and writes the FBX to upload to Mixamo's Auto-Rigger.
+2. Download the animated FBX and run the retargeter:
+
+   ```bash
+   blender -b -P tools/retarget-mixamo.py -- <clip.fbx> game-ready/character_rifle.glb <out.glb> <ClipName>
+   ```
+
+   It maps every `mixamorig:*` bone (three-bone fingers included), bakes the
+   pose onto `DEF-*` in world space with Copy Transforms, and appends the action
+   to the rig.
+3. Root motion and scale are dropped because the controller owns travel, but the
+   **pelvis translation is kept** - that is the pose height. Clips that lower the
+   body (slides, crouches, rolls) stay grounded; stripping it puts their leg
+   rotations back at standing hip height, which reads as a floating knee-lift.
 
 The walk clip's stance phase covers 1.05 m/s of ground, measured with
 `node tools/stride.cjs`, so it plays at ~1.9x while the controller walks at
@@ -389,13 +435,20 @@ per 2 s per victim, so traps, splash and chip damage cannot be farmed. A bypass
 shot never touches the shield, so it never breaks it and never pays Shards —
 which is what makes the shield you pick a tempo choice rather than a stat.
 
-Bots are plain silhouettes with a coloured shield bubble (bright while the
-shield holds, a faint outline when broken) and a crystal that appears when they
-are holding a Shard. The player gets the same crystal halo, and the HUD tracks
-shield, health, Shards, core and round score.
+A break opens a **2.4 s exposed window**: follow-up health damage is amplified
+by 25%, and a Shard shot into an exposed target is amplified by 35%. The HUD
+counts the window down in the shield-state label. Breaks inside a **5 s chain**
+pay bonus Shards — +1 for the second and +2 from the third — with a `XN` chip in
+the HUD, so switching targets during a push is rewarded instead of farming one
+shield. Siphon's half-shield payment does not count as a chain break.
+
+Bots are plain silhouettes with a faceted, body-hugging shield shell (bright
+while the shield holds, a faint outline when broken) and a crystal that appears
+when they are holding a Shard. The player gets the same crystal halo, and the
+HUD tracks shield, health, Shards, core, chain, exposure and round score.
 
 `node tools/test-shards.cjs` covers the cores, the break economy, the anti-farm
-guard, bypass shots and Siphon's leech (29 checks).
+guard, bypass shots, the exposed window, break chains and Siphon's leech (44 checks).
 
 The match is local: two bot squads plus the player. There is no netcode — a
 static `file://` build has no server to authorise it.
@@ -438,9 +491,9 @@ BALANCED/ULTRA/RTX), horizontal FOV, sharpening, a colourblind correction
 (protanopia/deuteranopia/tritanopia daltonization), motion blur, sun shafts,
 heat haze, master/effects/music
 volume, mute, mouse sensitivity, invert look, HUD opacity and rebindable keys.
-The hub reads the lobby brand tokens from `css/menu.css` (palette, Barlow
-Condensed display type, cut corners), so menu, hub, settings and match overlays
-share one identity; the panel is plain HTML/CSS with no framework.
+The hub reads the lobby brand tokens from `css/menu.css` (palette, Namaku
+display and Outfit body type, cut corners), so menu, hub, settings and match
+overlays share one identity; the panel is plain HTML/CSS with no framework.
 
 SETTINGS is split into VIDEO / COMBAT / CROSSHAIR / HUD / AUDIO / CONTROLS.
 COMBAT owns the hit confirmations (normal, headshot, shield and elimination

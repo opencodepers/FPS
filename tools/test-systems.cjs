@@ -61,7 +61,7 @@ function ok(name, cond, extra) {
 }
 
 // ---------------------------------------------------------------- handling
-ok("seven weapon identities", H.ids.length === 7, H.ids);
+ok("ten weapon identities", H.ids.length === 10, H.ids);
 for (const id of H.ids) {
   const s = H.sheet(id);
   ok("sheet " + id + " has identity", s.name && s.fireMode && s.reload >= 0 && s.ads >= 0);
@@ -234,10 +234,9 @@ ok("glass is glass", Space.materialOf("windowPane") === "glass");
 ok("a crate is wood", Space.materialOf("crate_large") === "wood");
 ok("a rail is metal", Space.materialOf("handrail") === "metal");
 ok("a wall is concrete", Space.materialOf("wall_east") === "concrete");
-ok("island footsteps are sand", Space.stepMaterial("island", "floor") === "sand");
-ok("office is a room", Space.zoneFor("office", { x: 0, y: 1, z: 0 }).kind === "room");
-ok("island is outdoors", Space.zoneFor("island", { x: 0, y: 1, z: 0 }).kind === "outdoor");
-ok("arena outside is outdoors", Space.zoneFor("arena", { x: 40, y: 1, z: 0 }).kind === "outdoor");
+ok("crates sound like wood", Space.stepMaterial("arena", "crate_large") === "wood");
+ok("range middle is a room", Space.zoneFor("arena", { x: 0, y: 1, z: 0 }).kind === "room");
+ok("range edge is outdoors", Space.zoneFor("arena", { x: 40, y: 1, z: 0 }).kind === "outdoor");
 
 const wall = { min: { x: -1, y: 0, z: -1 }, max: { x: 1, y: 3, z: 1 } };
 ok("a wall blocks a line", Space.segmentHitsBox({ x: -5, y: 1, z: 0 }, { x: 5, y: 1, z: 0 }, wall) === true);

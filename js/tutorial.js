@@ -47,7 +47,7 @@
     s.textContent = `
       #tut-btn { position:fixed; left:18px; bottom:18px; z-index:30;
         padding:10px 16px; clip-path:var(--cut-in); border:1px solid var(--line);
-        background:rgba(37,24,69,.9); color:var(--sun); font:800 10px var(--body);
+        background:rgba(37,24,69,.9); color:var(--sun); font:800 12px var(--body);
         letter-spacing:.18em; cursor:pointer; display:none; }
       #tut-btn.on { display:block; }
       body.sp-playing #tut-btn, body.sp-gated #tut-btn { display:none !important; }
@@ -58,36 +58,36 @@
         overflow:auto; padding:26px 26px 20px; background:#251845;
         border:1px solid var(--line); clip-path:var(--cut-in);
         box-shadow:0 30px 80px rgba(0,0,0,.55); }
-      .tut-kicker { color:var(--sun); font:800 9px var(--body); letter-spacing:.26em; }
-      .tut-card h2 { margin:8px 0 10px; font:italic 900 30px/1 var(--display);
+      .tut-kicker { color:var(--sun); font:800 12px var(--body); letter-spacing:.26em; }
+      .tut-card h2 { margin:8px 0 10px; font:900 30px/1 var(--display);
         letter-spacing:.1em; color:var(--petal); }
       .tut-card p { margin:0 0 14px; color:var(--daisy); font:600 12px/1.6 var(--body); }
       .tut-body b { color:var(--sun); }
       .tut-keys { display:flex; flex-wrap:wrap; gap:7px; margin:10px 0 16px; }
       .tut-keys kbd { padding:5px 8px; border:1px solid var(--line); border-bottom-width:2px;
         background:rgba(255,255,255,.05); color:var(--petal);
-        font:800 10px var(--body); letter-spacing:.12em; }
-      .tut-keys span { align-self:center; color:var(--mute); font:600 10px var(--body);
+        font:800 12px var(--body); letter-spacing:.12em; }
+      .tut-keys span { align-self:center; color:var(--mute); font:600 12px var(--body);
         letter-spacing:.06em; }
       .tut-dots { display:flex; gap:6px; margin:4px 0 18px; }
       .tut-dots i { width:18px; height:3px; background:rgba(255,255,255,.16); }
       .tut-dots i.on { background:var(--sun); box-shadow:0 0 8px rgba(255,210,122,.6); }
       .tut-row { display:flex; gap:8px; }
       .tut-card button { padding:11px 16px; border:1px solid var(--line);
-        background:var(--violet); color:#1a1030; font:800 10px var(--body);
+        background:var(--violet); color:#1a1030; font:800 12px var(--body);
         letter-spacing:.18em; cursor:pointer; clip-path:var(--cut-in); }
       .tut-card button.ghost { background:transparent; color:var(--mute); }
       .tut-card button[disabled] { opacity:.35; cursor:default; }
       .tut-row .grow { flex:1; }
       .tut-check { display:flex; align-items:center; gap:7px; margin-top:14px;
-        color:var(--mute); font:600 9px var(--body); letter-spacing:.1em; cursor:pointer; }
+        color:var(--mute); font:600 12px var(--body); letter-spacing:.1em; cursor:pointer; }
       .tut-check input { accent-color:var(--sun); }
       #tut-practice { display:none; }
       #tut-practice.on { display:block; }
       #tut-practice ol { list-style:none; margin:12px 0 18px; padding:0; }
       #tut-practice li { display:flex; justify-content:space-between; gap:12px;
         padding:9px 0; border-bottom:1px solid rgba(255,255,255,.08);
-        color:var(--mute); font:700 10px/1.5 var(--body); letter-spacing:.08em; }
+        color:var(--mute); font:700 12px/1.5 var(--body); letter-spacing:.08em; }
       #tut-practice li.cur { color:var(--petal); }
       #tut-practice li.done { color:var(--ok); }
       #tut-practice li b { color:inherit; }
@@ -97,11 +97,11 @@
       #tut-result { display:none; margin:0 0 16px; padding:14px;
         border:1px solid var(--line); background:rgba(255,255,255,.04); }
       #tut-result.on { display:block; }
-      #tut-result .tr-grade { font:italic 900 26px/1 var(--display); letter-spacing:.12em;
+      #tut-result .tr-grade { font:900 26px/1 var(--display); letter-spacing:.12em;
         color:var(--sun); }
       #tut-result .tr-acc { float:right; font:800 20px var(--body); color:var(--petal); }
       #tut-result .tr-rows { display:grid; grid-template-columns:1fr 1fr; gap:4px 14px;
-        margin-top:10px; color:var(--mute); font:700 9px var(--body); letter-spacing:.1em; }
+        margin-top:10px; color:var(--mute); font:700 12px var(--body); letter-spacing:.1em; }
       #tut-result .tr-rows b { color:var(--daisy); float:right; }
 
       #tut-coach { position:fixed; left:50%; bottom:112px; transform:translateX(-50%);
@@ -109,10 +109,10 @@
         background:rgba(20,12,38,.92); border:1px solid var(--line);
         clip-path:var(--cut-in); pointer-events:none; }
       #tut-coach.on { display:block; }
-      #tut-coach b { display:block; color:var(--sun); font:800 10px var(--body);
+      #tut-coach b { display:block; color:var(--sun); font:800 12px var(--body);
         letter-spacing:.18em; }
       #tut-coach span { display:block; margin-top:4px; color:var(--daisy);
-        font:600 10px/1.45 var(--body); letter-spacing:.06em; }
+        font:600 12px/1.45 var(--body); letter-spacing:.06em; }
       #tut-coach i { display:block; margin-top:7px; height:2px;
         background:rgba(255,255,255,.12); }
       #tut-coach i u { display:block; height:100%; width:0; background:var(--sun);
@@ -124,8 +124,8 @@
   const STEPS = [
     {
       kicker: "01 · THE JOB",
-      title: "BREAK THE OTHER TEAM",
-      body: () => "Shards are the score. Break props, crack shields, and take the other side down before they do it to you.",
+      title: "TAKE THE RANGE",
+      body: () => "Every mechanic lives on this one range: break props, crack shields, sling shards and practise at your own pace.",
       keys: () => [],
     },
     {
@@ -217,7 +217,13 @@
     btn.id = "tut-btn";
     btn.type = "button";
     btn.textContent = "HOW TO PLAY";
-    document.body.appendChild(btn);
+    // Park it in the lobby's bottom bar when that bar exists, so the tutorial
+    // entry point never floats over the new bottom bar.
+    (document.getElementById("sp-bottom-tools") || document.body).appendChild(btn);
+    addEventListener("DOMContentLoaded", () => {
+      const tools = document.getElementById("sp-bottom-tools");
+      if (tools && btn.parentElement !== tools) tools.appendChild(btn);
+    });
 
     const root = buildModal();
     const kicker = root.querySelector("#tut-kicker");

@@ -69,6 +69,10 @@
     const forceFire = /[?&]fire=1/.test(location.search);
     const fireLog = forceFire || /[?&]firelog=1/.test(location.search);
     const audio = opts.audio || window.__audio || null;
+    const we = (type, data) => {
+      if (!window.__spWeaponEvent) return;
+      try { window.__spWeaponEvent(type, data || {}); } catch (e) { /* presentation */ }
+    };
     const loadout = window.__loadout || null;
     const MODS = loadout ? loadout.mods() : { damage: 1, reload: 1, speed: 1 };
     // Weapon identity and the equipped attachments: cadence, recoil pattern,
@@ -474,6 +478,7 @@
       inspectT = inspectDur;
       trigger = false;
       fireQueued = false;
+      we("inspectStart", { dur: inspectDur, kind: identityOf(slot) });
       if (player.setInspect) player.setInspect(true);
       return true;
     }
@@ -490,6 +495,7 @@
       reloadTimer = reloadDur;
       pendingReload = rl ? rl.to : def.ammo;
       fireQueued = false;
+      we("reloadStart", { kind: identity || def.key, dur: reloadDur, empty: ammo <= 0 });
       setAmmoText("RELOADING");
       if (audio && audio.reloadFor) audio.reloadFor(identity || def.key, rl ? rl.kind : "tactical");
       else if (audio) audio.reload();
@@ -534,6 +540,7 @@
       ammoLeft[slot] = ammo;
       slot = i;
       ammo = ammoLeft[slot];
+      if (reloadTimer > 0) we("reloadCancel", { kind: SLOT_DEFS[slot].key });
       reloadTimer = 0;
       pendingReload = 0;
       spray = 0;
@@ -572,6 +579,7 @@
       slot = 0;
       ammoLeft[0] = Math.max(1, Math.min(SLOT_DEFS[0].ammo, Math.round(newAmmo) || 10));
       ammo = ammoLeft[0];
+      if (reloadTimer > 0) we("reloadCancel", { kind: SLOT_DEFS[slot].key });
       reloadTimer = 0;
       cooldown = 0.25;
       setRifleVisible(true);
@@ -587,8 +595,10 @@
       if (ammo >= mag) return false;
       ammo = mag;
       ammoLeft[slot] = ammo;
+      if (reloadTimer > 0) we("reloadCancel", { kind: SLOT_DEFS[slot].key, refill: true });
       reloadTimer = 0;
       paintAmmo();
+      we("refill", { ammo, mag });
       showToast(SLOT_DEFS[slot].label + " REFILLED");
       return true;
     }
@@ -603,6 +613,7 @@
       const dir = new BABYLON.Vector3(Math.sin(f), 0, Math.cos(f));
       const ray = new BABYLON.Ray(origin, dir, 2.4);
       const pick = scene.pickWithRay(ray, isPickable);
+      we("melee", { hit: !!(pick && pick.hit), point: pick && pick.hit ? pick.pickedPoint.clone() : null });
       if (audio) audio.knife(origin);
       shake = Math.min(shake + 0.02, 0.12);
       bloom = Math.max(bloom, 4);
@@ -637,6 +648,7 @@
       const dealt = (res.absorbed || 0) + (res.leaked || 0);
       if (juice && dealt > 0) {
         juice.damage(pick.pickedPoint, dealt, {
+          prefix: res.exposed ? "EXPOSED " : "",
           kind: res.leaked > 0 ? "shard" : "shield",
           target: bot ? "b" + bot.id : "r" + remote.id,
         });
@@ -801,9 +813,8 @@
     }
 
     function markHit(kill, head, shield) {
-      // The feedback module owns the marker; the old node stays as a fallback
-      // for a page where that script failed to load.
       // js/combat.js owns the markers; this module only reports the hit.
+      we("hitmark", { kill: !!kill, head: !!head, shield: !!shield });
       if (window.__combat) window.__combat.hit({ kill: !!kill, head: !!head, shield: !!shield });
     }
 
@@ -855,6 +866,7 @@
       shots++;
       if (progress) progress.shot(def.key);
       paintAmmo();
+      we("shot", { kind: def.key, ammo, mag: def.ammo });
       cooldown = def.rate;
       const rk = def.recoil;
       // Recoil is the weapon's own pattern, not one shared number: it climbs,
@@ -890,7 +902,7 @@
 
       if (fx) {
         fx.muzzleFlash(from, Math.random() * 6.283, WP ? WP.flash(def.key) : null);
-        fx.shotTracer(from, to);
+        fx.shotTracer(from, to, ammo === 0 ? "#ff7a2a" : null);
         const f = player.state.facing;
         fx.ejectShell(from, new BABYLON.Vector3(Math.cos(f), 0, -Math.sin(f)));
       }
@@ -943,7 +955,7 @@
             juice.damage(pick.pickedPoint, dealt, {
               kind: res.leaked > 0 ? "shard" : head ? "crit" : "shield",
               target: bot ? "b" + bot.id : "r" + remote.id,
-              prefix: res.broke ? "BREAK " : "",
+              prefix: res.exposed ? "EXPOSED " : res.broke ? "BREAK " : "",
             });
           }
           if (res.killed && progress) progress.kill(def.key, head);
@@ -1026,7 +1038,7 @@
         const hex = window.TEAM_HEX ? window.TEAM_HEX[bot ? bot.team : remote.team] : null;
         if (res.friendly) showToast("FRIENDLY FIRE IS OFF");
         else if (fx) fx.impactBurst(pick.pickedPoint, (pick.getNormal(true) || BABYLON.Axis.Y).normalize(), "body", hex);
-        if (juice && res.leaked > 0) juice.damage(pick.pickedPoint, res.leaked, { kind: "shard", target: bot ? "b" + bot.id : "r" + remote.id, life: 1.05 });
+        if (juice && res.leaked > 0) juice.damage(pick.pickedPoint, res.leaked, { kind: "shard", target: bot ? "b" + bot.id : "r" + remote.id, life: 1.05, prefix: res.exposed ? "EXPOSED " : "" });
       } else {
         battle.playerShardMiss();
       }
@@ -1073,6 +1085,7 @@
           pendingReload = 0;
           ammoLeft[slot] = ammo;
           paintAmmo();
+          we("reloadEnd", { kind: def.key, ammo, mag: def.ammo });
         }
       } else if (ammo <= 0 && def.reload > 0) {
         const identity = identityOf(slot);
@@ -1080,6 +1093,7 @@
         reloadDur = (rl ? rl.seconds : def.reload) * MODS.reload;
         reloadTimer = reloadDur;
         pendingReload = rl ? rl.to : def.ammo;
+        we("reloadStart", { kind: identity || def.key, dur: reloadDur, empty: true });
         setAmmoText("RELOADING");
         fireQueued = false;
         if (audio && audio.reloadFor) audio.reloadFor(identity || def.key, rl ? rl.kind : "empty");

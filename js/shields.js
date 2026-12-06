@@ -12,6 +12,10 @@
   const SHARD_BASE = 45;       // damage of one Shard shot before the core multiplier
   const MIN_DIRECT = 4;        // chip damage below this cannot earn Shards
   const BREAK_COOLDOWN = 2.0;  // seconds a victim cannot be farmed again
+  const EXPOSE_TIME = 2.4;     // after a break, health damage is amplified
+  const EXPOSE_MULT = 1.25;
+  const SHARD_EXPOSE_MULT = 1.35;
+  const CHAIN_WINDOW = 5;      // seconds between breaks that keep a chain
   const LEECH = 0.4;           // Siphon: shield restored per point of shield damage dealt
   const RECOVER_AT = 0.25;     // shield must climb past this fraction to count as up
 
@@ -97,6 +101,7 @@
       siphonHalf: false,
       sinceHit: 1e9,  // seconds since the shield last took damage
       farmLock: 0,    // seconds until this victim can earn another break
+      exposed: 0,     // seconds left in the post-break damage window
     };
   }
 
@@ -107,8 +112,9 @@
   function damage(f, amount, opts) {
     const o = opts || {};
     const dmg = Math.max(0, Number(amount) || 0);
-    const out = { absorbed: 0, leaked: 0, broke: false, earned: 0, killed: false, bypass: !!o.bypass };
+    const out = { absorbed: 0, leaked: 0, broke: false, earned: 0, killed: false, bypass: !!o.bypass, exposed: false };
     if (dmg <= 0) return out;
+    const wasBroken = !!f.broken;
 
     if (!o.bypass && f.shield > 0) {
       out.absorbed = Math.min(f.shield, dmg);
@@ -128,6 +134,12 @@
     }
 
     out.leaked = dmg - out.absorbed;
+    // Once the shell is down, the body is exposed: follow-up health damage is
+    // amplified. The breaking hit itself does not get the bonus.
+    if (out.leaked > 0 && wasBroken && f.exposed > 0) {
+      out.leaked = Math.round(out.leaked * EXPOSE_MULT * 10) / 10;
+      out.exposed = true;
+    }
     if (out.leaked > 0) {
       f.hp -= out.leaked;
       if (f.hp <= 0) {
@@ -135,6 +147,7 @@
         out.killed = true;
       }
     }
+    if (out.broke) f.exposed = EXPOSE_TIME;
     return out;
   }
 
@@ -167,18 +180,26 @@
     if (f.core.regen && f.shield < f.maxShield && f.sinceHit >= f.core.delay) {
       f.shield = Math.min(f.maxShield, f.shield + f.core.rate * step);
     }
+    if (f.exposed > 0) f.exposed = Math.max(0, f.exposed - step);
     if (f.broken && f.shield > f.maxShield * RECOVER_AT) f.broken = false;
   }
 
-  function shardDamage(f) {
-    return Math.round(SHARD_BASE * f.core.power);
+  /** Bonus Shards for a break chain: +1 on the second, +2 from the third. */
+  function chainBonus(chain) {
+    const n = Math.max(1, Math.round(Number(chain) || 1));
+    return n >= 3 ? 2 : n === 2 ? 1 : 0;
+  }
+
+  function shardDamage(f, exposed) {
+    const mult = exposed ? SHARD_EXPOSE_MULT : 1;
+    return Math.round(SHARD_BASE * f.core.power * mult);
   }
 
   /** Spends one Shard. Returns the damage it is worth, or 0 if none were held. */
-  function spendShard(f) {
+  function spendShard(f, exposed) {
     if (f.shards <= 0) return 0;
     f.shards -= 1;
-    return shardDamage(f);
+    return shardDamage(f, exposed);
   }
 
   function reset(f, coreKey) {
@@ -191,6 +212,7 @@
     f.siphonHalf = false;
     f.sinceHit = 1e9;
     f.farmLock = 0;
+    f.exposed = 0;
     f.shards = 0;
     return f;
   }
@@ -198,5 +220,6 @@
   window.Shards = {
     CORES, coreOf, fighter, damage, tick, leech, shardDamage, spendShard, reset,
     HP, SHARD_BASE, MIN_DIRECT, BREAK_COOLDOWN,
+    EXPOSE_TIME, EXPOSE_MULT, SHARD_EXPOSE_MULT, CHAIN_WINDOW, chainBonus,
   };
 })();

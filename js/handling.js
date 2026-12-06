@@ -57,6 +57,39 @@
       handling: "One clean shot. Cycling the bolt is the whole price.",
       challenges: ["60 DMR ELIMINATIONS", "20 LONG-RANGE ELIMINATIONS", "150 HITS"],
     },
+    carbine: {
+      id: "carbine", name: "K-7 CARBINE", slot: "rifle", fireMode: "auto",
+      rpm: 640, mag: 24, damage: 19, range: 95,
+      reload: { empty: 1.35, tactical: 0.95, chamber: 0.24 },
+      recoil: { pitch: 0.01, yaw: 0.006, pattern: [[1, 0], [0.95, 0.5], [1, -0.6], [1.05, 0.8], [1.05, -0.8], [1.1, 0.9]], reset: 0.26 },
+      ads: 0.15, sprintToFire: 0.1, swap: 0.34, inspect: 1.4,
+      spread: { hip: 1.1, ads: 0.34 }, bloom: 4.6, move: 1.02,
+      velocity: 85, dropoff: 0.6, pellets: 1, sound: "smg", shell: "5.56",
+      handling: "Lighter than the AR: faster hands, smaller magazine.",
+      challenges: ["120 CARBINE ELIMINATIONS", "35 HEADSHOTS", "500 HITS"],
+    },
+    marksman: {
+      id: "marksman", name: "MK-2 MARKSMAN", slot: "rifle", fireMode: "semi",
+      rpm: 220, mag: 10, damage: 48, range: 150,
+      reload: { empty: 1.8, tactical: 1.25, chamber: 0.35 },
+      recoil: { pitch: 0.024, yaw: 0.005, pattern: [[1, 0], [1.1, 0.3], [1.15, -0.3]], reset: 0.55 },
+      ads: 0.26, sprintToFire: 0.22, swap: 0.44, inspect: 1.7,
+      spread: { hip: 1.8, ads: 0.12 }, bloom: 9, move: 0.9,
+      velocity: 120, dropoff: 0.3, pellets: 1, sound: "sniper", shell: "7.62",
+      handling: "Two shots to break a shield, one to end the argument.",
+      challenges: ["70 MARKSMAN ELIMINATIONS", "25 HEADSHOTS", "250 HITS"],
+    },
+    revolver: {
+      id: "revolver", name: "R-6", slot: "pistol", fireMode: "semi",
+      rpm: 150, mag: 6, damage: 40, range: 55,
+      reload: { empty: 1.9, tactical: 1.5, chamber: 0.3 },
+      recoil: { pitch: 0.022, yaw: 0.008, pattern: [[1, 0], [1.2, 0.5], [1.25, -0.5]], reset: 0.45 },
+      ads: 0.16, sprintToFire: 0.14, swap: 0.3, inspect: 1.3,
+      spread: { hip: 1.3, ads: 0.22 }, bloom: 7, move: 1.06,
+      velocity: 70, dropoff: 0.6, pellets: 1, sound: "pistol", shell: ".357",
+      handling: "Six loud answers. The reload is the cost of the third one.",
+      challenges: ["90 REVOLVER ELIMINATIONS", "25 HEADSHOTS", "300 HITS"],
+    },
     pistol: {
       id: "pistol", name: "SIDEARM", slot: "pistol", fireMode: "semi",
       rpm: 250, mag: 12, damage: 20, range: 60,
@@ -92,7 +125,7 @@
     },
   };
 
-  const IDS = ["ar", "smg", "shotgun", "sniper", "pistol", "knife", "grenade"];
+  const IDS = ["ar", "carbine", "smg", "shotgun", "sniper", "marksman", "pistol", "revolver", "knife", "grenade"];
 
   function base(id) {
     return WEAPONS[id] || WEAPONS.ar;

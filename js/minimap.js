@@ -94,7 +94,7 @@
       ctx.save();
       ctx.translate(cx, cy - r - 1);
       ctx.fillStyle = "rgba(255, 241, 220, 0.7)";
-      ctx.font = "8px Barlow Condensed, Arial Narrow, sans-serif";
+      ctx.font = "700 11px Outfit, 'Segoe UI', sans-serif";
       ctx.textAlign = "center";
       ctx.fillText("N", 0, 3);
       ctx.restore();

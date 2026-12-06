@@ -20,11 +20,11 @@
     const ctx = tex.getContext();
     ctx.clearRect(0, 0, 256, 64);
     ctx.textAlign = "center";
-    ctx.font = "bold 27px Barlow Condensed, Arial, sans-serif";
+    ctx.font = "bold 27px Namaku, 'Arial Narrow', Arial, sans-serif";
     ctx.fillStyle = window.TEAM_HEX[team];
     ctx.fillText(String(opts.name || "OPERATOR").toUpperCase(), 128, 32);
     if (opts.sub) {
-      ctx.font = "bold 16px Arial, sans-serif";
+      ctx.font = "600 15px Outfit, 'Segoe UI', Arial, sans-serif";
       ctx.fillStyle = "rgba(255,255,255,0.6)";
       ctx.fillText(String(opts.sub).toUpperCase(), 128, 54);
     }

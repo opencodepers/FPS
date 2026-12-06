@@ -71,8 +71,10 @@
       scoreA: document.getElementById("bh-team-a"),
       scoreB: document.getElementById("bh-team-b"),
       round: document.getElementById("bh-round"),
+      scoreBox: document.querySelector("#battle-hud .bh-score"),
       toast: document.getElementById("toast"),
       state: document.getElementById("bh-state"),
+      chain: document.getElementById("bh-chain"),
       root: document.getElementById("battle-hud"),
       drag: document.getElementById("draghint"),
     };
@@ -99,6 +101,10 @@
     let playerFighter = S.fighter("aegis");
     let playerCoreKey = "aegis";
     let downTimer = 0;
+    let shatterChain = 0;
+    let shatterChainT = 0;
+    let hudExpose = -1;
+    const CHAIN_WINDOW = S.CHAIN_WINDOW || 5;
 
     // ---- bot avatars: the player/remote operator character ----------------
     // Same GLB as the player and the remote operators: one container, cloned
@@ -150,7 +156,7 @@
     function buildBot(id, team, coreKey) {
       const core = S.coreOf(coreKey);
       const root = new BABYLON.TransformNode("bot" + id, scene);
-      const shieldMat = material(scene, "bhShield" + id, "#000000", core.color, 0.16);
+      const shieldMat = material(scene, "bhShield" + id, "#000000", core.color, 0.1);
       const crystalMat = material(scene, "bhCrystal" + id, "#000000", core.color, null);
 
       // Team colour has to survive on a shared character texture, so it rides a
@@ -187,9 +193,12 @@
         leg.material = limbMat;
       }
 
-      const shield = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_shield", { diameter: 1.55, segments: 12 }, scene);
+      // A low-segment ellipsoid hugs the silhouette instead of reading as a
+      // beach ball: narrower than the shoulders, taller than the hips.
+      const shield = BABYLON.MeshBuilder.CreateSphere("bot" + id + "_shield", { diameter: 1.08, segments: 7 }, scene);
       shield.parent = root;
       shield.position.y = 1.0;
+      shield.scaling.set(0.78, 1.32, 0.78);
       shield.material = shieldMat;
       shield.isPickable = false;
 
@@ -271,10 +280,13 @@
       return bot;
     }
 
-    // Team A is the player's squad: two bots, because the player is the third.
+    // Solo test range: no AI squadmates and no AI opponents. The bot machinery
+    // stays in place (every loop over an empty list is inert), so flipping BOTS
+    // back to true restores the 3v3 skirmish.
+    const BOTS = false;
     const coreKeys = ["fracture", "aegis", "bastion", "siphon"];
-    for (let i = 0; i < TEAM_SIZE - 1; i++) buildBot(i, TEAM_A, coreKeys[(i + 1) % coreKeys.length]);
-    for (let i = 0; i < TEAM_SIZE; i++) buildBot(10 + i, TEAM_B, coreKeys[(i + 2) % coreKeys.length]);
+    for (let i = 0; BOTS && i < TEAM_SIZE - 1; i++) buildBot(i, TEAM_A, coreKeys[(i + 1) % coreKeys.length]);
+    for (let i = 0; BOTS && i < TEAM_SIZE; i++) buildBot(10 + i, TEAM_B, coreKeys[(i + 2) % coreKeys.length]);
 
     // Fillers: in a networked room the bots step aside for real operators, so
     // each team keeps TEAM_SIZE seats whether they are human or not. The local
@@ -437,6 +449,9 @@
       playerFighter = S.fighter(playerCoreKey);
       downTimer = 0;
       playerDown = 0;
+      shatterChain = 0;
+      shatterChainT = 0;
+      hudExpose = -1;
       if (dragBot) dragBot.dragged = false;
       dragBot = null;
       dragHeld = false;
@@ -601,6 +616,8 @@
           flags.b.root.setEnabled(true);
         }
         killStreak = 0;
+        shatterChain = 0;
+        shatterChainT = 0;
         reviveAcc = 0;
         deathFrom = fromPos ? { x: fromPos.x, y: fromPos.y, z: fromPos.z } : null;
         deathCam = 1.8;
@@ -625,16 +642,36 @@
       return out;
     }
 
+    // A break inside the window chains: the second break pays one bonus Shard,
+    // the third and beyond pay two. The timer is the tempo, not the score.
+    function creditShards(earned, broke) {
+      if (!earned) return 0;
+      if (!broke) {
+        // Siphon's half-shield payment is not a break and does not chain.
+        playerFighter.shards += earned;
+        showToast("SHARD +" + earned + " — Q TO SPEND");
+        return 0;
+      }
+      shatterChain = shatterChainT > 0 ? Math.min(4, shatterChain + 1) : 1;
+      shatterChainT = CHAIN_WINDOW;
+      const bonus = S.chainBonus(shatterChain);
+      playerFighter.shards += earned + bonus;
+      if (bonus) {
+        showToast("SHATTER CHAIN X" + shatterChain + " · +" + (earned + bonus) + " SHARDS");
+        if (window.__audio && window.__audio.chainClack) window.__audio.chainClack(3 + shatterChain, null);
+      } else {
+        showToast("SHARD +" + earned + " — Q TO SPEND");
+      }
+      return bonus;
+    }
+
     /** Rifle hit from the player. Returns the shield result for the weapon. */
     function playerHit(bot, amount, opts) {
       if (!started || !bot || !bot.alive) return { miss: true };
       if (bot.team === TEAM_A) return { friendly: true };
       const out = S.damage(bot.fighter, amount, { direct: true });
       if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
-      if (out.earned > 0) {
-        playerFighter.shards += out.earned;
-        showToast("SHARD +" + out.earned + " — Q TO SPEND");
-      }
+      if (out.earned > 0) creditShards(out.earned, out.broke);
       if (out.killed) creditKill(bot, TEAM_A, "YOU", null, opts);
       // Hit reaction: the body rocks back and the shield bubble flares, and the
       // bot loses a beat of return fire, so shots landing is legible.
@@ -644,6 +681,10 @@
       // Stumble on every hit, knee collapse on the heavy ones.
       bot.stumble = Math.min(1.2, (bot.stumble || 0) + 0.4 + (out.leaked > 0 ? 0.35 : 0.15));
       if (!out.killed && (out.leaked >= 18 || out.broke)) bot.kneel = Math.max(bot.kneel || 0, 0.9);
+      if (out.broke) {
+        if (window.__fx) window.__fx.shardBurst(new BABYLON.Vector3(bot.pos.x, bot.pos.y + 1, bot.pos.z), "#c9a2ff", 18);
+        if (window.__audio && window.__audio.shieldBreak) window.__audio.shieldBreak();
+      }
       paintHud();
       return out;
     }
@@ -660,7 +701,7 @@
         return { miss: true };
       }
       if (bot.team === TEAM_A) return { friendly: true };
-      const dmg = S.spendShard(playerFighter);
+      const dmg = S.spendShard(playerFighter, bot.fighter.exposed > 0);
       if (!dmg) return { noShards: true };
       const out = S.damage(bot.fighter, dmg, { bypass: true });
       if (out.killed) creditKill(bot, TEAM_A, "YOU", null, { weapon: "shard" });
@@ -670,7 +711,7 @@
       bot.fireTimer = Math.max(bot.fireTimer, 0.22);
       bot.stumble = 1.2;
       bot.kneel = Math.max(bot.kneel || 0, 1.1);
-      showToast("SHARD " + dmg + " — SHIELD IGNORED");
+      showToast("SHARD " + dmg + (out.exposed ? " — EXPOSED" : " — SHIELD IGNORED"));
       paintHud();
       return out;
     }
@@ -689,10 +730,7 @@
       if (remote.team === TEAM_A) return { friendly: true };
       const out = S.damage(remote.fighter, amount, { direct: true });
       if (out.absorbed > 0) S.leech(playerFighter, out.absorbed);
-      if (out.earned > 0) {
-        playerFighter.shards += out.earned;
-        showToast("SHARD +" + out.earned + " — Q TO SPEND");
-      }
+      if (out.earned > 0) creditShards(out.earned, out.broke);
       if (out.killed) {
         score[TEAM_A] += 1;
         feed("YOU", "OPERATOR", TEAM_A, opts);
@@ -713,7 +751,7 @@
         return { miss: true };
       }
       if (remote.team === TEAM_A) return { friendly: true };
-      const dmg = S.spendShard(playerFighter);
+      const dmg = S.spendShard(playerFighter, remote.fighter.exposed > 0);
       if (!dmg) return { noShards: true };
       const out = S.damage(remote.fighter, dmg, { bypass: true });
       if (out.killed) {
@@ -724,7 +762,7 @@
         if (score[TEAM_A] >= ROUND_POINTS) roundOver(TEAM_A);
       }
       if (window.__net) window.__net.sendHit(remote.id, dmg, true);
-      showToast("SHARD " + dmg + " — SHIELD IGNORED");
+      showToast("SHARD " + dmg + (out.exposed ? " — EXPOSED" : " — SHIELD IGNORED"));
       paintHud();
       return out;
     }
@@ -968,7 +1006,7 @@
 
       // Shield bubble reads as an outline: bright while up, faint when broken.
       const pct = bot.fighter.shield / bot.fighter.maxShield;
-      bot.shieldMesh.visibility = (bot.fighter.broken ? 0.05 : 0.12 + 0.22 * pct)
+      bot.shieldMesh.visibility = (bot.fighter.broken ? 0.035 : 0.08 + 0.16 * pct)
         + 0.3 * ((bot.hitGlow || 0) / 0.16) + (bot.marked > 0 ? 0.22 : 0);
       bot.crystal.setEnabled(bot.fighter.shards > 0);
       if (bot.fighter.shards > 0) bot.crystal.rotation.y += dt * 2.4;
@@ -1033,7 +1071,8 @@
 
       const shard = bot.fighter.shards > 0 && Math.random() < 0.5;
       if (shard) {
-        const dmg = S.spendShard(bot.fighter);
+        const targetFighter = best.player ? playerFighter : (best.bot && best.bot.fighter);
+        const dmg = S.spendShard(bot.fighter, !!(targetFighter && targetFighter.exposed > 0));
         if (best.player) hurtPlayer(dmg, bot.fighter, bot.pos);
         else if (dmg) {
           const out = S.damage(best.bot.fighter, dmg, { bypass: true });
@@ -1229,6 +1268,9 @@
       if (el.shield) el.shield.style.width = Math.round((f.shield / f.maxShield) * 100) + "%";
       if (el.hp) el.hp.style.width = Math.round((f.hp / f.maxHp) * 100) + "%";
       paintShards(f.shards);
+      // With the AI squads off there is no score to keep: the range shows a
+      // free-fire label instead of a scoreboard that can never move.
+      if (el.scoreBox) el.scoreBox.style.display = BOTS ? "" : "none";
       const a = String(score[TEAM_A]);
       const b = String(score[TEAM_B]);
       if (el.scoreA) {
@@ -1238,12 +1280,21 @@
         if (el.scoreB.textContent !== b) { el.scoreB.textContent = b; bump(el.scoreB); }
       }
       if (el.round) {
-        el.round.textContent = bestOf > 1
+        el.round.textContent = !BOTS ? "FREE FIRE" : bestOf > 1
           ? "ROUND " + round + " · BO" + bestOf + "  " + roundsWon[TEAM_A] + "–" + roundsWon[TEAM_B]
           : "FIRST TO " + ROUND_POINTS;
       }
       if (el.root) el.root.style.setProperty("--core", f.core.color);
-      if (el.state) el.state.textContent = f.broken ? "SHIELD DOWN" : "SHIELD UP";
+      if (el.state) {
+        el.state.textContent = f.broken
+          ? (f.exposed > 0 ? "EXPOSED " + f.exposed.toFixed(1) + "S" : "SHIELD DOWN")
+          : "SHIELD UP";
+        el.state.classList.toggle("exposed", f.broken && f.exposed > 0);
+      }
+      if (el.chain) {
+        el.chain.textContent = shatterChain > 1 ? "X" + shatterChain : "";
+        el.chain.classList.toggle("on", shatterChain > 1);
+      }
       if (window.__combat) window.__combat.health(f.hp, f.maxHp);
     }
 
@@ -1306,7 +1357,13 @@
       }
 
       clock += dt;
+      if (shatterChainT > 0) {
+        shatterChainT -= dt;
+        if (shatterChainT <= 0) { shatterChainT = 0; shatterChain = 0; paintHud(); }
+      }
       S.tick(playerFighter, dt);
+      const exBucket = playerFighter.exposed > 0 ? Math.ceil(playerFighter.exposed * 10) : 0;
+      if (exBucket !== hudExpose) { hudExpose = exBucket; paintHud(); }
 
       // The halo is the player's own "Shard active" tell.
       const pos = player.state.pos;
@@ -1792,10 +1849,12 @@
         shield: Math.round(playerFighter.shield),
         hp: Math.round(playerFighter.hp),
         shards: playerFighter.shards,
+        chain: shatterChain,
+        exposed: +playerFighter.exposed.toFixed(1),
         bots: bots.map((b) => ({
           id: b.id, team: b.team, core: b.fighter.core.key,
           shield: Math.round(b.fighter.shield), hp: Math.round(b.fighter.hp),
-          shards: b.fighter.shards, alive: b.alive,
+          shards: b.fighter.shards, exposed: Math.round(b.fighter.exposed * 10) / 10, alive: b.alive,
           pos: [+b.pos.x.toFixed(2), +b.pos.y.toFixed(2), +b.pos.z.toFixed(2)],
         })),
       }),

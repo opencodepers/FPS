@@ -457,7 +457,7 @@
             row("Feedback", "A thrown prop that lands on a fighter gets its own marker, and the sound follows the material it hit.") +
             row("Props", "Barrels explode when they break. Extinguishers make smoke. The hanging lamps come off the ceiling.") +
             row("Pickups", "Press R at nothing next to a medkit, ammo crate or dropped rifle and it is pulled in and used.") +
-            row("SHATTER", "A props-only mode: no guns, heavy throws, and bots that close in to shove. Barrels decide rounds.") +
+            row("SHATTER", "A props-only mode: no guns, heavy throws, barrels decide rounds.") +
             row("Range", "Three target plates sit behind the spawn. Knock them down with a thrown crate to learn the arc.") +
             row("Flag", "In CTF, aim at the enemy flag from ten metres and press R to pull it to you.") +
           "</div>" +
@@ -497,14 +497,14 @@
         '<button data-set-tab="' + id + '" class="' + (setTab === id ? "is-on" : "") + '">' + label + "</button>").join("") + "</div>";
 
       function videoView() {
-        const modes = ["auto", "low", "balanced", "ultra"];
+        const modes = ["auto", "potato", "low", "balanced", "ultra"];
         const qstate = window.__quality && window.__quality.state ? window.__quality.state() : null;
         if (qstate && qstate.rtxSupported) modes.push("rtx");
         const quality = '<div class="set-seg">' + modes.map((q) =>
           '<button data-quality="' + q + '" class="' + (s.quality === q ? "is-on" : "") + '" title="' +
-          (q === "rtx" ? "Desktop-only RTX-class tier: dense ray-marched volumetrics, extra accent lights, glow, full-res sharpen and the strongest AO/SSR" : q === "ultra" ? "High-end appearance: 4K shadows, 512px reflections, full-rate AO/SSR, ray-marched volumetrics, dust" : q === "auto" ? "Detect a profile from this PC" : q + " quality") + '">' + (q === "rtx" ? "RTX" : q.toUpperCase()) + "</button>").join("") + "</div>";
+          (q === "rtx" ? "Desktop-only RTX-class tier: dense ray-marched volumetrics, extra accent lights, glow, full-res sharpen and the strongest AO/SSR" : q === "ultra" ? "High-end appearance: 4K shadows, 512px reflections, full-rate AO/SSR, ray-marched volumetrics, dust" : q === "potato" ? "Integrated-graphics floor: 0.65x pixels, no post chain, 512px shadows, CSS-only vignette and grain" : q === "auto" ? "Detect a profile from this PC" : q + " quality") + '">' + (q === "rtx" ? "RTX" : q.toUpperCase()) + "</button>").join("") + "</div>";
         return '<div class="set-group"><h3>GRAPHICS</h3>' +
-          '<p class="hub-note">Ultra: 4K shadows, 512px reflections, ray-marched volumetrics, full-rate AO/SSR, dust. RTX (desktop) adds 1024px reflections, denser haze, glow and accent lights. WebGL exposes neither native RT cores nor frame generation.</p>' +
+          '<p class="hub-note">Potato is the laptop floor: fewer pixels, no post chain, 512px shadows, CSS vignette instead of bloom. Ultra: 4K shadows, 512px reflections, ray-marched volumetrics, full-rate AO/SSR, dust. RTX (desktop) adds 1024px reflections, denser haze, glow and accent lights. WebGL exposes neither native RT cores nor frame generation. F8 shows the frame-time HUD in a match.</p>' +
           '<div class="set-row"><b>' + sc("QUALITY PRESET") + '</b>' + quality + "</div>" +
           range("fov", "FIELD OF VIEW") +
           range("sharpness", "SHARPNESS") +

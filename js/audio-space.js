@@ -24,20 +24,16 @@
     return "concrete";
   }
 
-  // Footsteps answer the surface under the foot first, the map second.
+  // Footsteps answer the surface under the foot.
   function stepMaterial(mapName, meshName) {
-    const m = materialOf(meshName);
-    if (m === "concrete" && mapName === "island") return "sand";
-    return m;
+    return materialOf(meshName);
   }
 
-  // Rooms are the office and the arena's covered sections; the island is open.
-  // The result drives the reverb send: a room is short and tight, outdoors is a
-  // long quiet tail with nothing to bounce off.
+  // The range is open ground with a tunnel and a covered corner; the middle
+  // reads as a room. The result drives the reverb send: a room is short and
+  // tight, outdoors is a long quiet tail with nothing to bounce off.
   function zoneFor(mapName, pos) {
     const p = pos || { x: 0, y: 0, z: 0 };
-    if (mapName === "island") return { kind: "outdoor", wet: 0.12, decay: 1.1, lowpass: 9000, gain: 0.7 };
-    if (mapName === "office") return { kind: "room", wet: 0.3, decay: 0.42, lowpass: 6500, gain: 1 };
     const indoors = Math.abs(p.x) < 20 && Math.abs(p.z) < 20 && p.y < 4.5;
     return indoors
       ? { kind: "room", wet: 0.26, decay: 0.46, lowpass: 6800, gain: 0.95 }

@@ -58,11 +58,12 @@ void main(void) {
 precision highp float;
 varying vec2 vUV;
 uniform float uLife;
+uniform vec3 uTint;
 void main(void) {
   float across = 1.0 - smoothstep(0.0, 0.5, abs(vUV.y - 0.5) * 2.0);
   float along = pow(1.0 - vUV.x, 1.6);
   float a = across * (0.25 + 0.75 * along) * uLife;
-  gl_FragColor = vec4(mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.95, 0.75), along), a);
+  gl_FragColor = vec4(mix(vec3(1.0, 0.45, 0.1), vec3(1.0, 0.95, 0.75), along) * uTint, a);
 }`;
 
   BABYLON.Effect.ShadersStore.fxVertexShader = VERT;
@@ -553,7 +554,7 @@ void main(void) {
       flashLife = flashMax;
     }
 
-    function shotTracer(from, to) {
+    function shotTracer(from, to, tint) {
       const dir = to.subtract(from);
       const len = dir.length();
       if (len < 0.12) return;
@@ -566,6 +567,7 @@ void main(void) {
       fromAxes(x, y, z, tracer.rotationQuaternion);
       tracer.position.copyFrom(from.add(dir.scale(0.5)));
       tracer.scaling.set(len, 0.085, 1);
+      tracerMat.setColor3("uTint", tint ? BABYLON.Color3.FromHexString(tint) : BABYLON.Color3.White());
       tracerMat.setFloat("uLife", 1);
       tracer.setEnabled(true);
       tracerLife = TRACER_DUR;

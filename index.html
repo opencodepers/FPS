@@ -14,8 +14,8 @@
     --cut:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
     --cut-in:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px);
     --cut-lg:polygon(18px 0,100% 0,100% calc(100% - 18px),calc(100% - 18px) 100%,0 100%,0 18px);
-    --display:"Barlow Condensed","Arial Narrow",Impact,sans-serif;
-    --body:"Nunito",ui-sans-serif,system-ui,"Segoe UI",sans-serif;
+    --display:"Namaku","Arial Narrow",Impact,sans-serif;
+    --body:"Outfit","Segoe UI",system-ui,sans-serif;
     /* legacy names the rest of the in-game layer still reads */
     --ink:var(--night); --blue:var(--violet); --dim:var(--mute); --air:var(--daisy);
   }
@@ -25,9 +25,9 @@
   #hud { position:fixed; left:16px; top:16px; padding:12px 15px 11px; border-radius:0; clip-path:var(--cut-lg);
     background:rgba(37,24,69,.88); border:1px solid var(--line); color:var(--petal);
     backdrop-filter:blur(8px); pointer-events:none; }
-  #hud h1 { margin:0; font:italic 900 19px/1 var(--display); letter-spacing:.12em; text-transform:uppercase; }
+  #hud h1 { margin:0; font:900 19px/1 var(--display); letter-spacing:.12em; text-transform:uppercase; }
   #hud h1 b { color:var(--violet); }
-  #hud .meta { margin-top:7px; display:flex; gap:13px; font:700 10px/1.4 var(--body); color:var(--mute);
+  #hud .meta { margin-top:7px; display:flex; gap:13px; font:700 12px/1.4 var(--body); color:var(--mute);
     letter-spacing:.1em; font-variant-numeric:tabular-nums; }
   #hud .meta span { color:var(--petal); font-weight:800; }
   #hud .meta span.air { color:var(--daisy); }
@@ -42,10 +42,10 @@
   #hud h1 { display:none; }
   #hud .core { margin-top:0; gap:12px; }
   #slots, #mp-status { display:none !important; }
-  #hud .keys kbd { font:italic 800 10px var(--display); color:var(--petal); background:var(--plum);
+  #hud .keys kbd { font:800 12px var(--body); color:var(--petal); background:var(--plum);
     border:0; border-radius:0; clip-path:var(--cut-in); padding:1px 5px; }
   #status { position:fixed; inset:0; display:grid; place-items:center; pointer-events:none;
-    font:italic 800 16px var(--display); letter-spacing:.22em; color:var(--night); text-transform:uppercase;
+    font:800 16px var(--display); letter-spacing:.22em; color:var(--night); text-transform:uppercase;
     transition:opacity .25s ease; }
   #status.hidden { opacity:0; }
   #status.error { color:var(--bad); letter-spacing:.04em; text-align:center; max-width:520px; line-height:1.6;
@@ -126,9 +126,9 @@
   /* Elimination, multi-kill, shield-break and low-health tells. */
   #elim-banner { position:fixed; left:50%; top:26%; transform:translate(-50%,-6px); z-index:10;
     display:flex; flex-direction:column; align-items:center; gap:2px; pointer-events:none; opacity:0; }
-  #elim-banner b { font:italic 900 30px/1 var(--display); letter-spacing:.18em; color:var(--bad);
+  #elim-banner b { font:900 30px/1 var(--display); letter-spacing:.18em; color:var(--bad);
     text-shadow:0 3px 0 rgba(26,16,48,.7); }
-  #elim-banner small { font:800 9px/1 var(--body); letter-spacing:.34em; color:var(--petal); opacity:.85; }
+  #elim-banner small { font:800 12px/1 var(--body); letter-spacing:.34em; color:var(--petal); opacity:.85; }
   #elim-banner.on { animation:elimIn 1.45s ease-out both; }
   @keyframes elimIn {
     0% { opacity:0; transform:translate(-50%,10px) scale(.9); }
@@ -137,7 +137,7 @@
     100% { opacity:0; transform:translate(-50%,-10px); }
   }
   #multikill { position:fixed; left:50%; top:calc(26% + 46px); transform:translateX(-50%); z-index:10;
-    font:italic 900 16px/1 var(--display); letter-spacing:.24em; color:var(--sun); opacity:0; pointer-events:none; }
+    font:900 16px/1 var(--display); letter-spacing:.24em; color:var(--sun); opacity:0; pointer-events:none; }
   #multikill.on { animation:multiIn 1.9s ease-out both; }
   @keyframes multiIn {
     0% { opacity:0; transform:translateX(-50%) scale(.8); }
@@ -159,7 +159,7 @@
   #enemy-health { position:fixed; left:50%; top:calc(50% + 30px); transform:translateX(-50%); z-index:9;
     display:flex; flex-direction:column; gap:3px; align-items:center; opacity:0; pointer-events:none;
     transition:opacity .18s ease; }
-  #enemy-health b { font:800 8px/1 var(--body); letter-spacing:.22em; color:var(--petal);
+  #enemy-health b { font:800 12px/1 var(--body); letter-spacing:.22em; color:var(--petal);
     text-shadow:0 1px 0 #1a1030; }
   #enemy-health i { display:block; width:96px; height:4px; background:rgba(26,16,48,.8);
     border:1px solid var(--line); }
@@ -174,13 +174,13 @@
   body:not(.sp-playing) #killfeed { display:none; }
   #killfeed .kf { display:flex; align-items:center; gap:7px; padding:5px 9px;
     background:rgba(37,24,69,.9); border:1px solid var(--line); clip-path:var(--cut-in);
-    font:800 9px var(--body); letter-spacing:.1em; color:var(--mute); animation:kfIn .22s ease-out; }
+    font:800 12px var(--body); letter-spacing:.1em; color:var(--mute); animation:kfIn .22s ease-out; }
   #killfeed .kf b { color:var(--petal); font-weight:800; }
   #killfeed .kf i { font-style:normal; color:var(--violet); }
   #killfeed .kf.b i { color:var(--bad); }
-  #killfeed .kf-w { font-style:normal; font-size:8px; letter-spacing:.14em; color:var(--mute);
+  #killfeed .kf-w { font-style:normal; font-size:11px; letter-spacing:.14em; color:var(--mute);
     border:1px solid var(--line); padding:1px 4px; }
-  #killfeed .kf-head { font-style:normal; font-size:8px; letter-spacing:.14em; color:var(--sun); }
+  #killfeed .kf-head { font-style:normal; font-size:11px; letter-spacing:.14em; color:var(--sun); }
   #killfeed .kf.out { animation:kfOut .3s ease-in forwards; }
   @keyframes kfIn { from { transform:translateX(14px); opacity:0; } to { transform:none; opacity:1; } }
   @keyframes kfOut { to { transform:translateX(14px); opacity:0; } }
@@ -189,19 +189,19 @@
     justify-items:center; pointer-events:none; }
   #minimap[hidden] { display:none; }
   #minimap canvas { width:128px; height:128px; filter:drop-shadow(0 4px 10px rgba(26,16,48,.55)); }
-  #minimap small { font:800 8px/1 var(--body); letter-spacing:.22em; color:var(--mute); }
+  #minimap small { font:800 11px/1 var(--body); letter-spacing:.22em; color:var(--mute); }
   body:not(.sp-playing) #minimap { display:none; }
   /* Match flow: warmup and the deployment count. */
   #match-phase { position:fixed; left:50%; top:21%; transform:translateX(-50%); z-index:7;
     display:grid; justify-items:center; gap:3px; text-align:center; pointer-events:none; }
   #match-phase.hide { display:none; }
-  #match-phase b { font:italic 900 30px/1 var(--display); letter-spacing:.24em; color:var(--sun); }
-  #match-phase span { font:800 9px/1.5 var(--body); letter-spacing:.22em; color:var(--mute); }
+  #match-phase b { font:900 30px/1 var(--display); letter-spacing:.24em; color:var(--sun); }
+  #match-phase span { font:800 12px/1.5 var(--body); letter-spacing:.22em; color:var(--mute); }
   body:not(.sp-playing) #match-phase { display:none; }
   /* Damage numbers, damage-direction arc and the hit vignette. */
   #fx-layer { position:fixed; inset:0; overflow:hidden; pointer-events:none; z-index:8; }
   .fx-num { position:absolute; left:0; top:0; white-space:nowrap; pointer-events:none;
-    font:italic 900 17px var(--display); letter-spacing:.04em; color:var(--daisy);
+    font:900 17px var(--display); letter-spacing:.04em; color:var(--daisy);
     text-shadow:0 2px 0 rgba(26,16,48,.85), 0 0 10px rgba(26,16,48,.6);
     will-change:transform, opacity; }
   .fx-num.shield { color:var(--petal); font-size:15px; }
@@ -227,7 +227,7 @@
   #reload i { display:block; height:100%; width:0; background:var(--daisy); transition:width .08s linear; }
   /* Weapon slots: four chips, bottom left, the active one in violet. */
   #slots { position:fixed; left:16px; bottom:16px; z-index:6; display:flex; gap:5px; pointer-events:none; }
-  #slots i { font:italic 800 9px var(--display); letter-spacing:.12em; color:var(--mute);
+  #slots i { font:800 12px var(--body); letter-spacing:.12em; color:var(--mute);
     background:rgba(37,24,69,.9); border:1px solid var(--line); clip-path:var(--cut-in);
     padding:5px 8px 4px; font-style:normal; transition:color .12s ease, background .12s ease; }
   #slots i.on { color:var(--night); background:var(--violet); border-color:var(--violet); }
@@ -235,14 +235,14 @@
   /* Drag prompt, under the crosshair. */
   #draghint { position:fixed; left:50%; top:calc(50% + 58px); transform:translateX(-50%);
     padding:6px 12px; clip-path:var(--cut-in); background:rgba(37,24,69,.9); color:var(--petal);
-    border:1px solid var(--line); font:800 9px var(--body); letter-spacing:.16em; pointer-events:none;
+    border:1px solid var(--line); font:800 12px var(--body); letter-spacing:.16em; pointer-events:none;
     opacity:0; transition:opacity .15s ease; z-index:6; }
   #draghint.on { opacity:1; }
   body:not(.sp-playing) #draghint { display:none; }
   /* Pickup prompt, under the drag prompt. */
   #pickuphint { position:fixed; left:50%; top:calc(50% + 84px); transform:translateX(-50%);
     padding:6px 12px; clip-path:var(--cut-in); background:rgba(37,24,69,.9); color:var(--petal);
-    border:1px solid var(--line); font:800 9px var(--body); letter-spacing:.16em; pointer-events:none;
+    border:1px solid var(--line); font:800 12px var(--body); letter-spacing:.16em; pointer-events:none;
     opacity:0; transition:opacity .15s ease; z-index:6; }
   #pickuphint.on { opacity:1; }
   body:not(.sp-playing) #pickuphint { display:none; }
@@ -251,17 +251,17 @@
   @keyframes scorePop { 0% { transform:scale(.7); } 60% { transform:scale(1.45); color:var(--daisy); } 100% { transform:scale(1); } }
   #toast { position:fixed; left:50%; top:calc(50% + 34px); transform:translateX(-50%);
     padding:8px 15px; border-radius:0; clip-path:var(--cut-in); background:rgba(37,24,69,.92); color:var(--daisy);
-    border:1px solid var(--line); font:800 10px var(--body); letter-spacing:.16em; pointer-events:none;
+    border:1px solid var(--line); font:800 12px var(--body); letter-spacing:.16em; pointer-events:none;
     opacity:0; transition:opacity .15s ease; }
   #toast.on { opacity:1; }
   /* Telekinesis: the tag under the reticle and the carry readout. */
   #tk-tag { position:fixed; left:50%; top:calc(50% + 30px); transform:translateX(-50%);
     display:flex; align-items:baseline; gap:9px; padding:5px 10px; clip-path:var(--cut-in);
     background:rgba(37,24,69,.86); border:1px solid var(--line); pointer-events:none;
-    font:800 9px var(--body); letter-spacing:.16em; color:var(--daisy);
+    font:800 12px var(--body); letter-spacing:.16em; color:var(--daisy);
     opacity:0; transition:opacity .12s ease; z-index:6; white-space:nowrap; }
   #tk-tag.on { opacity:1; }
-  #tk-tag b { font:800 10px var(--body); letter-spacing:.16em; color:var(--petal); }
+  #tk-tag b { font:800 12px var(--body); letter-spacing:.16em; color:var(--petal); }
   #tk-tag small { color:var(--mute); letter-spacing:.14em; }
   #tk-tag.big small { color:var(--bad); }
   /* A corner bracket on the reticle when a prop is actually liftable. */
@@ -287,16 +287,16 @@
   #tk-carry { position:fixed; left:50%; bottom:58px; transform:translateX(-50%);
     display:grid; justify-items:center; gap:3px; padding:7px 14px 8px; clip-path:var(--cut-in);
     background:rgba(37,24,69,.9); border:1px solid var(--line); pointer-events:none;
-    font:800 9px var(--body); letter-spacing:.16em; color:var(--daisy);
+    font:800 12px var(--body); letter-spacing:.16em; color:var(--daisy);
     opacity:0; transition:opacity .12s ease; z-index:6; white-space:nowrap; }
   #tk-carry.on { opacity:1; }
-  #tk-carry b { font:800 11px var(--body); letter-spacing:.18em; color:var(--petal); }
+  #tk-carry b { font:800 12px var(--body); letter-spacing:.18em; color:var(--petal); }
   #tk-carry span { color:var(--mute); }
   #tk-bar { display:block; width:136px; height:3px; background:rgba(255,255,255,.14); }
   #tk-bar u { display:block; height:100%; width:0; background:var(--sun); box-shadow:0 0 8px var(--sun); }
   #tk-touch { display:none; position:fixed; right:18px; bottom:92px; z-index:12;
     width:74px; height:74px; border-radius:50%; border:1px solid var(--line);
-    background:rgba(37,24,69,.86); color:var(--petal); font:800 10px var(--body);
+    background:rgba(37,24,69,.86); color:var(--petal); font:800 12px var(--body);
     letter-spacing:.14em; touch-action:none; -webkit-user-select:none; user-select:none; }
   #tk-touch:active { background:var(--violet); color:#1a1030; }
   @media (pointer:coarse) { #tk-touch { display:block; } }
@@ -304,20 +304,22 @@
   body:not(.sp-playing) #tk-reach, body:not(.sp-playing) #tk-touch { display:none; }
   #gunhint { position:fixed; left:50%; bottom:16px; transform:translateX(-50%);
     padding:7px 13px; border-radius:0; clip-path:var(--cut-in); background:rgba(37,24,69,.9); color:var(--daisy);
-    border:1px solid var(--line); font:800 10px var(--body); letter-spacing:.16em; pointer-events:none;
+    border:1px solid var(--line); font:800 12px var(--body); letter-spacing:.16em; pointer-events:none;
     opacity:0; transition:opacity .2s ease; }
   #gunhint.on { opacity:1; }
   #hint { position:fixed; left:50%; bottom:44px; transform:translateX(-50%);
     padding:10px 18px; border-radius:0; clip-path:var(--cut-in); background:rgba(37,24,69,.9); color:var(--petal);
-    border:1px solid var(--line); font:800 11px var(--body); letter-spacing:.18em; pointer-events:none;
+    border:1px solid var(--line); font:800 12px var(--body); letter-spacing:.18em; pointer-events:none;
     transition:opacity .2s ease; }
   #hint.hidden { opacity:0; }
   @media (prefers-reduced-motion:reduce) { * { transition-duration:0ms !important; } }
 </style>
-  <link rel="stylesheet" href="css/menu.css?v=8">
-  <link rel="stylesheet" href="css/lobby.css?v=2">
-  <link rel="stylesheet" href="css/gate.css?v=2">
-  <link rel="stylesheet" href="css/hub.css?v=14">
+  <link rel="stylesheet" href="fonts/outfit.css">
+  <link rel="stylesheet" href="fonts/namaku.css">
+  <link rel="stylesheet" href="css/menu.css?v=13">
+  <link rel="stylesheet" href="css/lobby.css?v=6">
+  <link rel="stylesheet" href="css/gate.css?v=4">
+  <link rel="stylesheet" href="css/hub.css?v=16">
 </head>
 <body>
 <canvas id="renderCanvas"></canvas>
@@ -331,7 +333,6 @@
 
   <main class="g-main">
     <section class="g-hero">
-      <small class="g-eyebrow">SHIELD CORE ARENA</small>
       <h1 class="g-wordmark"><span>SHATTER</span><span>SLING</span></h1>
       <p class="g-tagline">BREAK THE SHIELD &middot; SLING THE SHARDS</p>
       <ul class="g-points">
@@ -447,13 +448,11 @@
   </div>
 
   <aside class="ld-brief">
-    <small>MATCH BRIEF</small>
-    <h3 id="ld-brief-title">Shield Core Arena</h3>
+    <small>RANGE BRIEF</small>
+    <h3 id="ld-brief-title">Test Range</h3>
     <ul>
-      <li><b>MODE</b><span id="ld-mode">TEAM DEATHMATCH</span></li>
-      <li><b>SQUAD</b><span id="ld-squad">3 V 3 · BOTS FILL</span></li>
       <li><b>CORE</b><span id="ld-core">AEGIS</span></li>
-      <li><b>MAP</b><span id="ld-map">THE OFFICE</span></li>
+      <li><b>MAP</b><span id="ld-map">TEST RANGE</span></li>
     </ul>
   </aside>
 
@@ -494,47 +493,33 @@
       <h2 class="sp-season">SEASON <b>01</b></h2>
       <div class="sp-pass"><span>TIER 1</span><div class="sp-pass-bar"><i></i></div><span>TIER 2</span></div>
       <button id="sp-quests" class="sp-quests"><span>NEW QUESTS</span><b>5</b></button>
-
-      <div class="sp-core-label">SHIELD CORE <b id="sp-core-readout">AEGIS</b></div>
-      <div class="sp-core-list" id="sp-cores">
-        <button class="sp-core" data-core="fracture" data-blurb="Breaks fast, floods you with weak charges."><i></i><b>FRACTURE</b><small>FRAGILE · 3 WEAK</small></button>
-        <button class="sp-core is-active" data-core="aegis" data-blurb="Standard rebuild, two charges per break."><i></i><b>AEGIS</b><small>BALANCED · 2</small></button>
-        <button class="sp-core" data-core="bastion" data-blurb="Huge shield, slow legs, one devastating charge."><i></i><b>BASTION</b><small>HEAVY · 1 HUGE</small></button>
-        <button class="sp-core" data-core="siphon" data-blurb="No passive rebuild: drain enemies to refill."><i></i><b>SIPHON</b><small>REACTIVE · LEECH</small></button>
-      </div>
-      <p class="sp-core-blurb" id="sp-core-blurb">Standard rebuild, two charges per break.</p>
-      <div class="sp-core-stats">
-        <div><small>SHIELD</small><b id="sp-stat-shield">70</b></div>
-        <div><small>REBUILD</small><b id="sp-stat-rebuild">15/s</b></div>
-        <div><small>SHARDS / BREAK</small><b id="sp-stat-shards">2</b></div>
-        <div><small>SHARD DAMAGE</small><b id="sp-stat-dmg">45</b></div>
-      </div>
     </aside>
 
     <div class="sp-operator-caption"><small>OPERATOR // 001</small><strong>READY FOR DEPLOYMENT</strong></div>
 
-    <div class="sp-party glass">
-      <div class="sp-party-title">YOUR SQUAD <span>01 / 03</span></div>
-      <div class="sp-party-slot"><b>01</b><span><b class="sp-party-name" id="sp-party-name">PLAYER ONE</b><small>PARTY LEADER</small></span><i>READY</i></div>
-      <div class="sp-party-slot empty"><b>02</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
-      <div class="sp-party-slot empty"><b>03</b><span>OPEN SLOT<small>BOT FILLS AT DEPLOY</small></span><i>+</i></div>
-    </div>
-
     <div class="sp-deploy glass">
-      <small>STANDARD PLAYLIST</small>
-      <strong>SHATTER<br>SLING</strong>
-      <span id="sp-deploy-meta">TEAM DEATHMATCH · 3 V 3 · SHIELD CORES</span>
-      <div class="sp-rooms" id="sp-rooms" hidden></div>
-      <div class="sp-newroom">
-        <input id="sp-room-name" maxlength="12" placeholder="ROOM NAME" autocomplete="off" spellcheck="false">
-        <label class="sp-rounds" title="Best-of rounds">ROUNDS <input id="sp-rounds" type="number" min="1" max="9" value="3"></label>
-        <button id="sp-create" type="button">CREATE ROOM</button>
+      <small>SELECTED MODE</small>
+      <strong id="sp-mode-name">TEAM DEATHMATCH</strong>
+      <span id="sp-deploy-meta">3 V 3 · SHIELD CORES</span>
+      <div class="sp-modes" id="sp-modes" role="tablist" aria-label="Game mode">
+        <button type="button" class="is-active" data-mode="tdm" role="tab" aria-selected="true">TDM</button>
+        <button type="button" data-mode="duel" role="tab" aria-selected="false">DUEL</button>
+        <button type="button" data-mode="private" role="tab" aria-selected="false">PRIVATE</button>
       </div>
       <button id="sp-start" class="sp-primary" disabled>LOADING GAME…</button>
-      <button id="sp-duel" class="sp-secondary" disabled>DUEL 1V1 · NO BOTS</button>
-      <a class="sp-secondary sp-demo-link" href="?map=island&deploy=1">PLAY · ISLAND RESORT ↗</a>
-      <a class="sp-secondary sp-demo-link" href="demo.html" target="_blank" rel="noopener">TEST DEMO MAP · NAMAQUALAND ↗</a>
-      <div class="sp-play-note" id="sp-room-note">PLAYING ON <b>MAIN</b></div>
+      <div class="sp-private" id="sp-private" hidden>
+        <div class="sp-rooms" id="sp-rooms" hidden></div>
+        <div class="sp-newroom">
+          <input id="sp-room-name" maxlength="12" placeholder="ROOM NAME" autocomplete="off" spellcheck="false">
+          <label class="sp-rounds" title="Best-of rounds">ROUNDS <input id="sp-rounds" type="number" min="1" max="9" value="3"></label>
+          <button id="sp-create" type="button">CREATE ROOM</button>
+        </div>
+        <div class="sp-play-note" id="sp-room-note">PLAYING ON <b>MAIN</b></div>
+        <div class="sp-private-links">
+          <a href="?map=arena&deploy=1">TEST RANGE →</a>
+          <a href="demo.html" target="_blank" rel="noopener">DEMO MAP →</a>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -555,11 +540,21 @@
         <button class="it is-locked" data-r="rare" style="--a:#6fd2ff;--b:#1c4f9a"><i></i><b>TIDEPOOL</b><small>RARE</small><em>LOCKED</em></button>
         <button class="it is-locked" data-r="epic" style="--a:#ffd27a;--b:#a0481f"><i></i><b>SANDGLASS</b><small>EPIC</small><em>LOCKED</em></button>
       </div>
-      <div class="sp-items" data-lk="core">
-        <button class="it is-eq" data-r="rare" data-core="aegis"><i></i><b>AEGIS</b><small>BALANCED</small><em>EQUIPPED</em></button>
-        <button class="it" data-r="rare" data-core="fracture"><i></i><b>FRACTURE</b><small>FRAGILE</small><em>EQUIP</em></button>
-        <button class="it" data-r="epic" data-core="bastion"><i></i><b>BASTION</b><small>HEAVY</small><em>EQUIP</em></button>
-        <button class="it" data-r="epic" data-core="siphon"><i></i><b>SIPHON</b><small>REACTIVE</small><em>EQUIP</em></button>
+      <div class="sp-items sp-core-panel" data-lk="core">
+        <div class="sp-core-label">SHIELD CORE <b id="sp-core-readout">AEGIS</b></div>
+        <div class="sp-core-list" id="sp-cores">
+          <button class="sp-core" data-core="fracture" data-blurb="Breaks fast, floods you with weak charges."><i></i><b>FRACTURE</b><small>FRAGILE · 3 WEAK</small></button>
+          <button class="sp-core is-active" data-core="aegis" data-blurb="Standard rebuild, two charges per break."><i></i><b>AEGIS</b><small>BALANCED · 2</small></button>
+          <button class="sp-core" data-core="bastion" data-blurb="Huge shield, slow legs, one devastating charge."><i></i><b>BASTION</b><small>HEAVY · 1 HUGE</small></button>
+          <button class="sp-core" data-core="siphon" data-blurb="No passive rebuild: drain enemies to refill."><i></i><b>SIPHON</b><small>REACTIVE · LEECH</small></button>
+        </div>
+        <p class="sp-core-blurb" id="sp-core-blurb">Standard rebuild, two charges per break.</p>
+        <div class="sp-core-stats">
+          <div><small>SHIELD</small><b id="sp-stat-shield">70</b></div>
+          <div><small>REBUILD</small><b id="sp-stat-rebuild">15/s</b></div>
+          <div><small>SHARDS / BREAK</small><b id="sp-stat-shards">2</b></div>
+          <div><small>SHARD DAMAGE</small><b id="sp-stat-dmg">45</b></div>
+        </div>
       </div>
       <div class="sp-items" data-lk="emote">
         <button class="it is-eq" data-r="common" style="--a:#c9c2ff;--b:#4a3f8f"><i></i><b>NO EMOTE</b><small>DEFAULT</small><em>EQUIPPED</em></button>
@@ -614,10 +609,12 @@
     </div>
   </section>
 
-  <footer class="sp-footer">
+  <footer class="sp-bottom">
     <div class="sp-level"><b id="sp-level-num">01</b><span><b class="sp-level-name" id="sp-level-name">PLAYER ONE</b><small>0 / 10,000 XP</small><i><em></em></i></span></div>
-    <div class="sp-footer-challenge"><small>DAILY OBJECTIVE</small><b>FIRST DEPLOYMENT</b></div>
-    <div class="sp-season-tag"><small>CURRENT SEASON</small><b>THE FRACTURE</b></div>
+    <div class="sp-squad" aria-label="Squad">
+      <div class="sp-squad-slot"><b>01</b><span id="sp-party-name">PLAYER ONE</span></div>
+    </div>
+    <div class="sp-bottom-tools" id="sp-bottom-tools"></div>
   </footer>
   <div class="sp-toast" id="sp-toast" role="status"></div>
 </div>
@@ -652,15 +649,15 @@
   <div class="meta stats"><div>TRIS <span id="mTris">–</span></div><div>JOINTS <span id="mJoints">53</span></div><div>HEIGHT <span id="mHeight">–</span></div></div>
 </div>
 <div id="battle-hud">
-  <div class="bh-top"><b id="bh-core-name">AEGIS</b><span id="bh-core-tier">BALANCED</span><i id="bh-state">SHIELD UP</i></div>
+  <div class="bh-top"><b id="bh-core-name">AEGIS</b><span id="bh-core-tier">BALANCED</span><i id="bh-state">SHIELD UP</i><em id="bh-chain" class="bh-chain"></em></div>
   <div class="bh-bars">
     <div class="bh-bar bh-shield"><i id="bh-shield-fill"></i></div>
     <div class="bh-bar bh-hp"><i id="bh-hp-fill"></i></div>
   </div>
   <div class="bh-bottom">
     <span class="bh-shards"><b id="bh-shard-count">0</b> SHARDS <kbd>Q</kbd></span>
-    <span class="bh-round" id="bh-round">FIRST TO 10</span>
-    <span class="bh-score"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
+    <span class="bh-round" id="bh-round">FREE FIRE</span>
+    <span class="bh-score" style="display:none"><b id="bh-team-a">0</b><em>—</em><b id="bh-team-b">0</b></span>
   </div>
 </div>
 <div id="crosshair" class="cx-root hidden"></div>
@@ -695,61 +692,61 @@
 
 <script src="vendor/babylon.js"></script>
 <script src="vendor/babylon.glTF2FileLoader.js"></script>
-<script src="assets/quaternius-mannequin.js?v=4"></script>
+<script src="assets/quaternius-mannequin.js?v=7"></script>
 <script src="js/profile.js?v=1"></script>
-<script src="js/world.js?v=3"></script>
+<script src="js/world.js?v=4"></script>
 <script src="js/destruction.js?v=9"></script>
 <script src="js/tk-props.js?v=4"></script>
-<script src="js/office.js?v=4"></script>
-<script src="js/island.js?v=7"></script>
-<script src="js/controller.js?v=26"></script>
-<script src="js/animations.js?v=31"></script>
+<script src="js/controller.js?v=28"></script>
+<script src="js/animations.js?v=37"></script>
 <script src="js/footik.js?v=9"></script>
-<script src="js/fx.js?v=8"></script>
+<script src="js/fx.js?v=9"></script>
 <script src="js/juice.js?v=3"></script>
-<script src="js/audio.js?v=10"></script>
-<script src="js/handling.js?v=1"></script>
+<script src="js/audio.js?v=13"></script>
+<script src="js/handling.js?v=2"></script>
 <script src="js/attachments.js?v=3"></script>
-<script src="js/matchflow.js?v=1"></script>
+<script src="js/matchflow.js?v=2"></script>
 <script src="js/competitive.js?v=2"></script>
 <script src="js/social.js?v=2"></script>
 <script src="js/challenges.js?v=2"></script>
-<script src="js/audio-space.js?v=1"></script>
-<script src="js/minimap.js?v=1"></script>
+<script src="js/audio-space.js?v=2"></script>
+<script src="js/minimap.js?v=3"></script>
 <script src="js/pickups.js?v=2"></script>
-<script src="js/shields.js?v=1"></script>
-<script src="js/nameplate.js?v=1"></script>
+<script src="js/shields.js?v=4"></script>
+<script src="js/nameplate.js?v=3"></script>
 <script src="js/mannequin-paint.js?v=4"></script>
-<script src="js/battle.js?v=34"></script>
+<script src="js/battle.js?v=41"></script>
 <script src="js/showcase.js?v=2"></script>
 <script src="vendor/supabase.js"></script>
 <script src="js/config.js?v=1"></script>
 <script src="js/net.js?v=12"></script>
 <script src="js/weapon-pose.js?v=1"></script>
-<script src="js/weapon.js?v=33"></script>
-<script src="js/grab.js?v=34"></script>
+<script src="js/weapon.js?v=36"></script>
+<script src="js/grab.js?v=36"></script>
 <script src="js/combat.js?v=3"></script>
 <script src="js/crosshair.js?v=1"></script>
-<script src="js/quality.js?v=14"></script>
+<script src="js/quality.js?v=16"></script>
 <script src="js/tracks.js?v=3"></script>
 <script src="js/progress.js?v=3"></script>
 <script src="js/operators.js?v=3"></script>
 <script src="js/battlepass.js?v=2"></script>
 <script src="js/modes.js?v=3"></script>
-<script src="js/gadgets.js?v=2"></script>
+<script src="js/gadgets.js?v=4"></script>
 <script src="js/ai-roles.js?v=1"></script>
-<script src="js/weapon-style.js?v=1"></script>
-<script src="js/hub.js?v=25"></script>
-<script src="js/settings.js?v=8"></script>
+<script src="js/weapon-style.js?v=2"></script>
+<script src="js/hub.js?v=27"></script>
+<script src="js/settings.js?v=9"></script>
 <script src="js/tk-stats.js?v=5"></script>
 <script src="js/gamepad.js?v=4"></script>
 <script src="js/keybinds.js?v=9"></script>
-<script src="js/main.js?v=119"></script>
-<script src="js/feel.js?v=6"></script>
-<script src="js/world-juice.js?v=5"></script>
-<script src="js/tk-lobby.js?v=6"></script>
-<script src="js/tutorial.js?v=5"></script>
-<script src="js/menu.js?v=15"></script>
+<script src="js/main.js?v=123"></script>
+<script src="js/feel.js?v=10"></script>
+<script src="js/world-juice.js?v=7"></script>
+<script src="js/juice-pass.js?v=5"></script>
+<script src="js/juice-pass-2.js?v=9"></script>
+<script src="js/tk-lobby.js?v=10"></script>
+<script src="js/tutorial.js?v=10"></script>
+<script src="js/menu.js?v=19"></script>
 <script src="js/account.js?v=3"></script>
 </body>
 </html>

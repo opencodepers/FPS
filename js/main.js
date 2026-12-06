@@ -96,25 +96,20 @@
   // three quality profiles instead of a fixed bloom + vignette chain.
 
   // ---------------------------------------------------------------- lights
-  // The office is the one PBR map with no image-based lighting: its materials
-  // have environmentIntensity 0 and the roof blocks the sun, so the old
-  // hemisphere level left the whole interior nearly black. Give the indoors
-  // more sky bounce instead of adding another light (which would recompile
-  // every PBR shader).
-  const wantedMap = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
-  const indoor = wantedMap === "office" || (!wantedMap && !!window.Office);
+  // One map, outdoors under the sun: these are the levels the range was tuned
+  // with. There is no interior lighting case left to branch on.
   const hemi = new BABYLON.HemisphericLight("hemi", new BABYLON.Vector3(0.2, 1, 0.15), scene);
-  hemi.intensity = indoor ? 0.78 : 0.58;
+  hemi.intensity = 0.58;
   hemi.diffuse = new BABYLON.Color3(0.95, 0.97, 1);
   hemi.groundColor = new BABYLON.Color3(0.36, 0.42, 0.48);
 
   const sun = new BABYLON.DirectionalLight("sun", new BABYLON.Vector3(-0.55, -1, 0.42), scene);
   sun.position = new BABYLON.Vector3(18, 28, -20);
-  sun.intensity = indoor ? 2.75 : 2.5;
+  sun.intensity = 2.5;
   sun.diffuse = new BABYLON.Color3(1, 0.95, 0.86);
 
   const fill = new BABYLON.DirectionalLight("fill", new BABYLON.Vector3(0.7, -0.3, -0.7), scene);
-  fill.intensity = indoor ? 0.62 : 0.5;
+  fill.intensity = 0.5;
   fill.diffuse = new BABYLON.Color3(0.72, 0.84, 1);
 
   // 1024 over the whole arena made every edge visibly stair-stepped; 2048
@@ -209,13 +204,11 @@
   if (settingsBtn && hub) settingsBtn.addEventListener("click", () => hub.open("settings"));
 
   // ---------------------------------------------------------------- arena
-  // Maps all return the same contract (colliders, slopes, meshes, spawn, bounds),
-  // so nothing below cares which is up. The office building is the default;
-  // ?map=island is the outdoor resort, ?map=arena the blockout test arena.
-  const MAPS = { office: window.Office, island: window.Island, arena: window.Arena };
-  const wanted = (/[?&]map=([a-z]+)/.exec(location.search) || [])[1];
-  const mapName = MAPS[wanted] ? wanted : (MAPS.office ? "office" : "arena");
-  arena = MAPS[mapName].build(scene, { fx, audio });
+  // One map: the mechanics test range. It returns the full contract
+  // (colliders, slopes, meshes, spawn, spawns, bounds), so every mode plays on
+  // it. ?map= is ignored on purpose — old links land here instead of 404ing.
+  const mapName = "arena";
+  arena = window.Arena.build(scene, { fx, audio });
   // Barrels, extinguishers and hanging lamps: the props telekinesis needs.
   if (window.spAddTKProps) {
     try { window.spAddTKProps(scene, arena); } catch (e) { console.warn("tk props", e); }
@@ -243,7 +236,7 @@
   // ---------------------------------------------------------------- asset
   // The rifle is baked into this GLB as a child of DEF-hand.R (Blender:
   // tools/blender/fit_rifle.py), so there is no runtime gun placement any more.
-  const LOCAL_URL = "game-ready/character_rifle.glb?v=14";
+  const LOCAL_URL = "game-ready/character_rifle.glb?v=17";
   const GUN_URL = "game-ready/pirate_rifle.glb?v=1";
   function embeddedBlobUrl() {
     const b64 = window.QUATERNIUS_GLB_BASE64;
@@ -671,7 +664,7 @@
         })
       : null;
     // Same names the loading brief prints, so the minimap never disagrees.
-    const MAP_LABEL = { office: "THE OFFICE", island: "ISLAND RESORT", arena: "TEST ARENA" };
+    const MAP_LABEL = { arena: "TEST RANGE" };
     const zoneEl = document.getElementById("minimap-zone");
     if (zoneEl) zoneEl.textContent = MAP_LABEL[mapName] || String(mapName || "arena").toUpperCase();
 
@@ -681,13 +674,17 @@
       : null;
     window.__grab = grab;
 
-    document.getElementById("mTris").textContent = Math.round(tris).toLocaleString();
-    document.getElementById("mJoints").textContent = String(joints || 53);
+    // Cosmetic readouts must never keep the loading overlay up: an element
+    // missing from the HUD used to throw here, so the arena ran behind a
+    // "LOADING ARENA..." panel that never went away.
+    const setText = (id, text) => { const el = document.getElementById(id); if (el) el.textContent = text; };
     try {
+      setText("mTris", Math.round(tris).toLocaleString());
+      setText("mJoints", String(joints || 53));
       const { minWorld, maxWorld } = mannequin.getHierarchyBoundingVectors(true);
-      document.getElementById("mHeight").textContent = (maxWorld.y - minWorld.y).toFixed(2) + " m";
+      setText("mHeight", (maxWorld.y - minWorld.y).toFixed(2) + " m");
     } catch (err) {
-      // bounds are cosmetic only
+      // stats are cosmetic only
     }
 
     statusEl.classList.add("hidden");
@@ -727,6 +724,7 @@
   let stepAcc = 0;
   let stepNext = 1.4;
   let footSide = 1;
+  let lastStepKind = "";
   let trailAcc = 0;
   let wasSprinting = false;
 
@@ -781,6 +779,14 @@
   let timeScale = 1;
   let slowScale = 0.34;
   let slowTimer = 0;
+  // Hitstop is a much shorter, much harder freeze than slow motion: it belongs
+  // to one impact, not to a kill beat. Kept separate so a perfect throw cannot
+  // cancel the slow motion that follows it.
+  let stopTimer = 0;
+  window.__spHitstop = (ms) => {
+    stopTimer = Math.max(stopTimer, Math.max(0, Math.min(220, Number(ms) || 0)) / 1000);
+    return stopTimer;
+  };
   window.__spSlowmo = (scale, dur) => {
     slowScale = Math.max(0.2, Math.min(1, Number(scale) || 0.34));
     slowTimer = Math.max(0, Number(dur) || 0.3);
@@ -796,7 +802,14 @@
       timeScale += (1 - timeScale) * (1 - Math.exp(-7 * rawDt));
       if (timeScale > 0.995) timeScale = 1;
     }
-    const dt = rawDt * timeScale;
+    let dt;
+    if (stopTimer > 0) {
+      // The world holds for a few frames; input and render still run.
+      stopTimer = Math.max(0, stopTimer - rawDt);
+      dt = rawDt * 0.035;
+    } else {
+      dt = rawDt * timeScale;
+    }
     loopDt = dt;
     if (player && animator) {
       // Keep the character and follow camera alive in the lobby, but never
@@ -940,9 +953,14 @@
             const under = scene.pickWithRay(probe, (m) => !!m.isPickable);
             const name = under && under.hit ? under.pickedMesh.name : "";
             if (audio) {
-              audio.step(/wood|crate|plank|pallet|deck|jetty/i.test(name) ? "wood"
+              const kind = /wood|crate|plank|pallet|deck|jetty/i.test(name) ? "wood"
                 : /metal|steel|plate|rail|grate|bin/i.test(name) ? "metal"
-                : /sand|floor|ground|dune|beach|path/i.test(name) ? "sand" : "concrete", feet);
+                : /sand|floor|ground|dune|beach|path/i.test(name) ? "sand" : "concrete";
+              // Crossing from tile to deck gets a one-step blend rather than a
+              // hard cut between two unrelated footstep samples.
+              if (lastStepKind && lastStepKind !== kind && audio.stepBlend) audio.stepBlend(lastStepKind, kind, feet);
+              else audio.step(kind, feet);
+              lastStepKind = kind;
             }
             if (tracks && wading) {
               tracks.splash(feet, 0.7 + 0.5 * gait, waterY);
@@ -967,7 +985,7 @@
       if (combat) combat.update(rawDt);
       if (crosshair) crosshair.setAiming(playing && !player.state.down && (aimHeld || forceAim));
       const back = cmd.forward < 0 && cmd.right === 0;
-      animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp, player.state.slideAmt, player.state.justJumped, player.state.slideJump);
+      animator.update(dt, player.state.speed, player.state.grounded, player.state.justLanded, player.state.climb, back, rifleUp, player.state.slideAmt, player.state.justJumped, player.state.slideJump, player.state.crouch);
       if (weapon) weapon.update(dt, rifleUp, playing && (aimHeld || forceAim));
       // After the controller has written the camera, so the hero shot wins.
       if (showcase) showcase.update(dt);

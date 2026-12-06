@@ -35,7 +35,7 @@
       /* Match point and end cards. */
       #sp-point { position:fixed; left:50%; top:18%; transform:translateX(-50%);
         padding:8px 16px; border:1px solid #ff5468; background:rgba(60,12,26,.86);
-        color:#ffd9df; font:800 10px var(--body); letter-spacing:.22em; pointer-events:none;
+        color:#ffd9df; font:800 12px var(--body); letter-spacing:.22em; pointer-events:none;
         opacity:0; z-index:11; }
       #sp-point.on { animation:spPoint 2.6s ease-out both; }
       @keyframes spPoint { 0% { opacity:0; transform:translate(-50%,-8px); } 12%,80% { opacity:1; transform:translate(-50%,0); } 100% { opacity:0; } }
@@ -45,18 +45,18 @@
         clip-path:var(--cut-in); opacity:0; pointer-events:none; text-align:center; }
       #sp-best.on { animation:spBest 4s ease-out both; }
       @keyframes spBest { 0%,100% { opacity:0; transform:translate(-50%,-10px); } 8%,82% { opacity:1; transform:translate(-50%,0); } }
-      #sp-best b { display:block; font:italic 900 20px/1 var(--display); letter-spacing:.16em; color:var(--sun); }
-      #sp-best span { display:block; margin-top:6px; color:var(--mute); font:700 10px var(--body); letter-spacing:.14em; }
+      #sp-best b { display:block; font:900 20px/1 var(--display); letter-spacing:.16em; color:var(--sun); }
+      #sp-best span { display:block; margin-top:6px; color:var(--mute); font:700 12px var(--body); letter-spacing:.14em; }
 
       /* Emote wheel and pings. */
       #sp-emotes { position:fixed; left:50%; top:50%; transform:translate(-50%,-50%); z-index:14;
         display:none; grid-template-columns:repeat(2,88px); gap:8px; }
       #sp-emotes.on { display:grid; }
       #sp-emotes button { padding:16px 6px; background:rgba(37,24,69,.94); border:1px solid var(--line);
-        color:var(--petal); font:800 10px var(--body); letter-spacing:.12em; cursor:pointer; clip-path:var(--cut-in); }
+        color:var(--petal); font:800 12px var(--body); letter-spacing:.12em; cursor:pointer; clip-path:var(--cut-in); }
       #sp-emotes button:hover { background:var(--violet); color:#1a1030; }
       #sp-ping { position:fixed; left:50%; top:38%; transform:translateX(-50%); color:var(--sun);
-        font:italic 900 18px var(--display); letter-spacing:.2em; opacity:0; pointer-events:none; z-index:12; }
+        font:900 18px var(--display); letter-spacing:.2em; opacity:0; pointer-events:none; z-index:12; }
       #sp-ping.on { animation:spPing 1.1s ease-out both; }
       @keyframes spPing { 0% { opacity:0; transform:translate(-50%,6px); } 18%,60% { opacity:1; transform:translate(-50%,0); } 100% { opacity:0; } }
 
@@ -91,7 +91,10 @@
       @keyframes spUnfurl { 0% { transform:translateX(-50%) scaleY(.4); opacity:0; } 100% { transform:translateX(-50%) scaleY(1); opacity:1; } }
       #hub:not([hidden]) .hub-panel { animation:spRails .3s cubic-bezier(.2,.9,.2,1); }
       @keyframes spRails { 0% { transform:translateY(14px); opacity:0; } 100% { transform:none; opacity:1; } }
-      #status { animation:spShimmer 1.7s ease-in-out infinite; }
+      /* Only shimmer while the overlay is actually shown: an always-on
+         animation overrides the .hidden opacity and paints the loading text
+         over the match forever. */
+      #status:not(.hidden) { animation:spShimmer 1.7s ease-in-out infinite; }
       @keyframes spShimmer { 0%,100% { opacity:.55; } 50% { opacity:.95; } }
 
       /* Shape-coded HUD: the numbers keep a glyph even in a colour-blind palette. */
@@ -101,7 +104,7 @@
       /* Vault hint when a climbable prop is right in front of you. */
       #sp-vault { position:fixed; left:50%; bottom:31%; transform:translateX(-50%);
         padding:5px 10px; border:1px solid rgba(255,241,220,.35); background:rgba(16,10,28,.8);
-        color:var(--petal); font:800 9px var(--body); letter-spacing:.16em; opacity:0;
+        color:var(--petal); font:800 12px var(--body); letter-spacing:.16em; opacity:0;
         transition:opacity .12s; pointer-events:none; z-index:10; }
       #sp-vault.on { opacity:1; }
       #sp-vault b { color:var(--sun); margin-right:5px; }
@@ -356,6 +359,10 @@
     // ---- 8-second replay buffer -----------------------------------------
     function startReplay() {
       if (replay) return;
+      // Re-encoding the canvas in the background is the one hidden cost that
+      // hurts a weak laptop most: no replay buffer below LOW.
+      const q = window.__quality && window.__quality.state ? window.__quality.state() : null;
+      if (q && (q.profile === "potato" || q.profile === "low")) return;
       const canvas = scene.getEngine().getRenderingCanvas();
       if (!canvas || !canvas.captureStream || typeof MediaRecorder === "undefined") return;
       try {

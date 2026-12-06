@@ -8,6 +8,8 @@
     { id: "flash", name: "FLASH", blind: 2.2, radius: 7, fuse: 1.5, color: "#fff3b0" },
     { id: "emp", name: "EMP", shield: 70, radius: 6, fuse: 1.7, color: "#7ad4ff" },
     { id: "smoke", name: "SMOKE", smoke: 7.5, radius: 4.5, fuse: 1.2, color: "#cfd6dd" },
+    { id: "impact", name: "IMPACT", damage: 92, radius: 3.6, fuse: 0.7, color: "#ff5a3c" },
+    { id: "incendiary", name: "INCENDIARY", damage: 104, radius: 4.0, fuse: 1.4, color: "#ff7a2d" },
   ];
 
   const ABILITIES = {

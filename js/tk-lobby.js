@@ -27,7 +27,7 @@
     s.textContent = `
       #tk-gallery-btn { position:fixed; right:18px; bottom:18px; z-index:30;
         padding:10px 16px; clip-path:var(--cut-in); border:1px solid var(--line);
-        background:rgba(37,24,69,.9); color:var(--sun); font:800 10px var(--body);
+        background:rgba(37,24,69,.9); color:var(--sun); font:800 12px var(--body);
         letter-spacing:.18em; cursor:pointer; display:none; }
       #tk-gallery-btn.on { display:block; }
       body.sp-playing #tk-gallery-btn, body.sp-gated #tk-gallery-btn { display:none !important; }
@@ -37,8 +37,8 @@
       .tkg-panel { width:min(420px,calc(100vw - 40px)); padding:22px 22px 20px;
         background:#251845; border:1px solid var(--line); clip-path:var(--cut-in);
         box-shadow:0 24px 60px rgba(0,0,0,.45); }
-      .tkg-panel h2 { margin:0 0 4px; font:italic 900 24px/1 var(--display); letter-spacing:.14em; color:var(--petal); }
-      .tkg-panel p { margin:0 0 16px; color:var(--mute); font:600 11px/1.5 var(--body); letter-spacing:.06em; }
+      .tkg-panel h2 { margin:0 0 4px; font:900 24px/1 var(--display); letter-spacing:.14em; color:var(--petal); }
+      .tkg-panel p { margin:0 0 16px; color:var(--mute); font:600 12px/1.5 var(--body); letter-spacing:.06em; }
       .tkg-meter { position:relative; height:22px; margin:6px 0 18px; background:rgba(255,255,255,.08);
         border:1px solid var(--line); overflow:hidden; }
       .tkg-meter i { position:absolute; top:0; bottom:0; left:50%; width:2px; margin-left:-1px;
@@ -46,15 +46,15 @@
       .tkg-meter b { position:absolute; top:0; bottom:0; width:3px; background:var(--sun);
         box-shadow:0 0 12px var(--sun); transform:translateX(-50%); }
       .tkg-score { display:flex; justify-content:space-between; gap:12px;
-        color:var(--daisy); font:800 11px var(--body); letter-spacing:.14em; }
+        color:var(--daisy); font:800 12px var(--body); letter-spacing:.14em; }
       .tkg-score em { color:var(--sun); font-style:normal; }
       .tkg-moves { display:grid; grid-template-columns:1fr 1fr; gap:5px 14px;
         margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); }
       .tkg-moves span { display:flex; justify-content:space-between; gap:8px;
-        color:var(--mute); font:700 9px var(--body); letter-spacing:.11em; }
-      .tkg-moves b { color:var(--sun); font:800 10px var(--body); letter-spacing:.08em; }
+        color:var(--mute); font:700 12px var(--body); letter-spacing:.11em; }
+      .tkg-moves b { color:var(--sun); font:800 12px var(--body); letter-spacing:.08em; }
       .tkg-panel button { margin-top:18px; width:100%; padding:11px; border:1px solid var(--line);
-        background:var(--violet); color:#1a1030; font:800 11px var(--body); letter-spacing:.18em;
+        background:var(--violet); color:#1a1030; font:800 12px var(--body); letter-spacing:.18em;
         cursor:pointer; clip-path:var(--cut-in); }
       .tkg-panel button.ghost { background:transparent; color:var(--mute); margin-top:8px; }
     `;
@@ -67,7 +67,12 @@
     btn.id = "tk-gallery-btn";
     btn.type = "button";
     btn.textContent = "TK GALLERY";
-    document.body.appendChild(btn);
+    // Same as the tutorial button: sit in the bottom bar, not on top of it.
+    (document.getElementById("sp-bottom-tools") || document.body).appendChild(btn);
+    addEventListener("DOMContentLoaded", () => {
+      const tools = document.getElementById("sp-bottom-tools");
+      if (tools && btn.parentElement !== tools) tools.appendChild(btn);
+    });
 
     const root = document.createElement("div");
     root.id = "tk-gallery";

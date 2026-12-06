@@ -74,6 +74,7 @@
       down: 0,        // seconds left on a full collapse (death)
       slide: 0,       // seconds left on a power slide
       slideAmt: 0,    // eased 0..1 pose and camera amount for the slide
+      crouch: 0,      // eased 0..1 low stance when there is no slide momentum
       slideJump: 0,   // seconds of crouched takeoff after a slide-jump
       mantle: 0,      // ledge pull-up tell, seconds
       mantleLock: 0,  // cooldown so one ledge cannot be grabbed twice
@@ -403,7 +404,10 @@
       // Uphill costs speed, downhill is a little quicker. Climb comes from
       // real motion over a short distance, so no stair metadata is needed.
       const terrain = 1 - SLOPE_SLOW * clamp(state.climb, 0, 1) - DOWNHILL_SLOW * clamp(-state.climb, 0, 1);
-      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * carryScale * ctrl;
+      // Crouching is slow: holding the slide key at low speed keeps the stance
+      // low without sliding anywhere.
+      const crouchScale = 1 - 0.55 * state.crouch;
+      const targetSpeed = (cmd.sprint ? SPRINT_SPEED : WALK_SPEED) * terrain * speedScale * carryScale * ctrl * crouchScale;
       const wanted = wish.scale(targetSpeed);
 
       // Power slide: dropping into it keeps the sprint's momentum and adds a
@@ -440,6 +444,9 @@
         vel.z = approach(vel.z, wanted.z, accel * dt);
       }
       state.slideAmt += ((state.slide > 0 ? 1 : 0) - state.slideAmt) * (1 - Math.exp(-16 * dt));
+      // No sprint momentum: the same key asks for a crouch instead of a slide.
+      const wantCrouch = !!cmd.slide && state.grounded && state.slide <= 0 && ctrl > 0.5;
+      state.crouch += ((wantCrouch ? 1 : 0) - state.crouch) * (1 - Math.exp(-14 * dt));
       state.slideJump = Math.max(0, state.slideJump - dt);
 
       // Coyote time: keep a short window after leaving a ledge.
@@ -477,9 +484,22 @@
         state.coyoteTimer = 0;
         state.jumpBufferTimer = 0;
         state.justJumped = true;
+        state.apexHang = null;
+        state.apexArmed = true;
         pos.y += 0.03;
       }
-      vel.y -= GRAVITY * dt;
+      // Apex hang: a jump pauses for a beat at the top. 40 ms of low gravity
+      // makes the arc readable and gives the eye a frame to aim in, without
+      // changing the jump height enough to break a route.
+      const nearApex = !state.grounded && state.apexArmed && Math.abs(vel.y) < 0.55;
+      if (nearApex && state.apexHang == null) { state.apexHang = 0.04; state.apexArmed = false; }
+      if (state.apexHang > 0) {
+        state.apexHang = Math.max(0, state.apexHang - dt);
+        vel.y -= GRAVITY * 0.22 * dt;
+      } else {
+        vel.y -= GRAVITY * dt;
+      }
+      if (state.grounded) { state.apexHang = 0; state.apexArmed = false; }
 
       const wasGrounded = state.grounded;
       state.grounded = false;

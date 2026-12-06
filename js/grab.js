@@ -84,6 +84,10 @@
       const s = window.__settings && window.__settings.get ? window.__settings.get() : null;
       return s || window.SP_SETTINGS_DEFAULTS || {};
     };
+    const emit = (type, data) => {
+      if (!window.__spTkEvent) return;
+      try { window.__spTkEvent(type, data || {}); } catch (e) { /* presentation only */ }
+    };
     const mods = () => {
       const l = window.__loadout && window.__loadout.mods ? window.__loadout.mods() : null;
       const base = l && l.tk ? l.tk : { reach: 1, throw: 1, power: 1, carry: 1 };
@@ -340,6 +344,7 @@
       if (destruction) destruction.hold(mesh, true);
       if (window.__audio && window.__audio.carryStart) window.__audio.carryStart(weight.id);
       rumble(weight.rumble);
+      emit("grab", { label: body.label, weight: weight.id, pos: mesh.position.clone() });
       say("CARRYING " + body.label + " — " + weight.label);
       paintHud();
       return true;
@@ -374,6 +379,7 @@
           weight: body.weight, label: body.label,
         });
         say("CAUGHT — " + body.label);
+        emit("catch", { label: body.label, pos: body.mesh.position.clone() });
         if (window.__tkStats) window.__tkStats.record("catch");
         rumble(0.3);
         return true;
@@ -391,6 +397,7 @@
         flying.splice(flying.indexOf(lastThrown), 1);
         if (lastThrown.trail) { lastThrown.trail.dispose(); lastThrown.trail = null; }
       }
+      emit("recall", { mesh: lastThrown.mesh, label: lastThrown.label });
       beginPull({
         mesh: lastThrown.mesh, radius: lastThrown.radius || 0.4,
         weight: lastThrown.weight, label: lastThrown.label,
@@ -459,6 +466,7 @@
             break;
           }
           say(blocked ? "NO LINE OF SIGHT — MOVE" : "NOTHING TO PICK UP — LOOK AT SOMETHING");
+          emit("whiff", { blocked });
         }
         return false;
       }
@@ -502,6 +510,7 @@
         releaseSensitivity(body);
         if (window.__audio && window.__audio.carryStop) window.__audio.carryStop();
         if (destruction) destruction.hold(body.mesh, false);
+        if (airborne) emit("skystep", { pos: body.mesh.position.clone() });
         say(airborne ? "SKYSTEP" : "DROPPED");
         if (airborne && window.__tkStats) window.__tkStats.record("skystep");
         paintHud();
@@ -531,6 +540,7 @@
         body.platformUntil = performance.now() + 2600;
         platforms.push(body);
         say("SKYSTEP");
+        emit("skystep", { pos: body.mesh.position.clone() });
         if (window.__tkStats) window.__tkStats.record("skystep");
       } else if (slam) {
         body.velocity.set(dir.x * speed * 0.32, -17, dir.z * speed * 0.32);
@@ -559,6 +569,7 @@
       if (window.__audio && window.__audio.throwProp) window.__audio.throwProp(body.weight.id, body.mesh.position);
       rumble(body.weight.rumble * 0.6);
       if (perfect) {
+        emit("perfect", { power, label: body.label, weight: body.weight.id, pos: body.mesh.position.clone() });
         say("PERFECT THROW — " + Math.round(power * 100) + "%");
         if (window.__audio && window.__audio.killChime) window.__audio.killChime();
         rumble(0.22);
@@ -603,8 +614,11 @@
       const pts = [];
       for (let i = 0; i < 8; i++) pts.push(body.mesh.position.clone());
       const mesh = BABYLON.MeshBuilder.CreateLines("tkTrail", { points: pts, updatable: true }, scene);
-      mesh.color = BABYLON.Color3.FromHexString("#ffd27a");
-      mesh.alpha = 0.35;
+      // The trail carries the weight class: heavy props leave a longer, hotter
+      // ribbon, light ones a thin amber thread.
+      const heavy = body.weight && body.weight.id === "heavy";
+      mesh.color = BABYLON.Color3.FromHexString(heavy ? "#ff9d4d" : "#ffd27a");
+      mesh.alpha = heavy ? 0.55 : body.weight && body.weight.id === "light" ? 0.22 : 0.35;
       mesh.isPickable = false;
       body.trail = mesh;
       return mesh;
@@ -628,6 +642,7 @@
           combo += 1;
           comboT = 4;
           if (window.__tkStats) window.__tkStats.record("chain", { n: combo });
+          emit("chain", { n: combo, at: info.at ? info.at.clone() : null });
           if (ui.combo) {
             ui.combo.textContent = "\u00d7" + combo + " CHAIN";
             ui.combo.classList.add("on");
@@ -636,6 +651,10 @@
             ui.combo.classList.add("pop");
           }
         }
+        emit("propHit", {
+          label: info.mesh && info.mesh.name, kind: info.kind, broke: !!info.broke,
+          at: info.at ? info.at.clone() : null, shield: !!info.shield,
+        });
         if (window.__audio) {
           if (window.__audio.propThump) window.__audio.propThump(info.kind, info.at);
           else if (window.__audio.impact) window.__audio.impact(info.kind, info.at);
@@ -789,7 +808,14 @@
 
       if (held) {
         glow(null);
-        held.charge = Math.min(1, (held.charge || 0) + dt / CHARGE);
+        const before = held.charge || 0;
+        held.charge = Math.min(1, before + dt / CHARGE);
+        // One event per threshold crossing, so audio never restarts every frame.
+        const tier = held.charge >= 1 ? 3 : held.charge >= 0.8 ? 2 : held.charge >= 0.5 ? 1 : 0;
+        if (tier > (held.tier || 0)) {
+          held.tier = tier;
+          emit("chargeTier", { tier, weight: held.weight.id, label: held.label });
+        }
         const f = player.state.facing;
         const sway = cfg().carrySway !== false;
         point.set(
@@ -808,6 +834,13 @@
           point.addInPlace(new BABYLON.Vector3(Math.cos(f), 0, -Math.sin(f)).scale(held.swing));
           point.addInPlace(held.offset);
         }
+        // Suspended, not welded: a small live wobble makes the prop read as
+        // held by a field. Vertical is heavier for a heavy prop, lateral freer.
+        const w = performance.now() / 1000;
+        const amp = held.weight.id === "heavy" ? 0.6 : 1;
+        point.x += Math.sin(w * 2.3 + held.reach) * 0.014 * amp;
+        point.y += Math.sin(w * 1.6 + 1.1) * 0.009 * amp;
+        point.z += Math.cos(w * 1.9) * 0.01 * amp;
         const k = 1 - Math.exp(-(sway ? 18 : 42) * dt);
         const pos = held.mesh.position;
         const dx = (point.x - pos.x) * k, dy = (point.y - pos.y) * k, dz = (point.z - pos.z) * k;
@@ -844,6 +877,7 @@
             if (destruction && destruction.blast) destruction.blast(pos, 3.4, 3.2, 6);
             if (window.__spBlast) window.__spBlast(pos, 3.4);
             if (window.__audio && window.__audio.explosion) window.__audio.explosion(pos);
+            emit("slamImpact", { pos: pos.clone(), radius: 3.4, weight: body.weight.id });
             // Stand close to your own slam and it launches you. This is the
             // rocket-jump read: the blast is a movement tool, not only damage.
             const pl = player.state.pos;
@@ -892,6 +926,14 @@
           body.platformUntil = 0;
         }
         // A short amber trail makes the path readable.
+        // A fast prop skimming the floor kicks up a trail before it hits.
+        if (pos.y < body.rest + 0.3 && body.velocity.lengthSquared() > 36) {
+          const now = performance.now();
+          if (!body.skimAt || now - body.skimAt > 110) {
+            body.skimAt = now;
+            emit("skim", { pos: pos.clone(), speed: body.velocity.length(), weight: body.weight.id });
+          }
+        }
         if (trailAt <= 0 && body.velocity.lengthSquared() > 9) {
           const trail = trailFor(body);
           const pts = trail.getVerticesData(BABYLON.VertexBuffer.PositionKind);

@@ -143,7 +143,7 @@
   function sanitize(raw) {
     const s = Object.assign({}, DEFAULTS);
     if (!raw || typeof raw !== "object") return s;
-    if (["auto", "low", "balanced", "ultra", "rtx"].indexOf(raw.quality) >= 0) s.quality = raw.quality;
+    if (["auto", "potato", "low", "balanced", "ultra", "rtx"].indexOf(raw.quality) >= 0) s.quality = raw.quality;
     for (const k of BOOLS) {
       if (typeof raw[k] === "boolean") s[k] = raw[k];
     }

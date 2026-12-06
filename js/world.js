@@ -1,5 +1,7 @@
-// Blockout test arena: everything is an axis-aligned box so the player
-// controller can resolve collisions cheaply and predictably.
+// Mechanics test range: the only map. Every station exists to exercise one
+// system — stairs, slopes, step-ups, gap jumps, slide, crouch, telekinesis,
+// destruction and the firing range. Everything is an axis-aligned box so the
+// player controller can resolve collisions cheaply and predictably.
 (() => {
   "use strict";
 
@@ -311,6 +313,25 @@
     box("pillarB", 0.9, 5, 0.9, 9, 0, -19, MAT.wall);
     box("pillarC", 0.9, 3.5, 0.9, 18, 0, 14, MAT.wallDark);
 
+    // ---------------------------------------------------------------- test stations
+    // Slide: a marked 12 m lane with a 1.4 m launch pad at the west end, so a
+    // slide can be measured on the flat and off a drop. Ticks are every 3 m.
+    const laneMark = (name, w, d, x, z) => box(name, w, 0.02, d, x, 0.015, z, MAT.accent, false);
+    laneMark("slideLaneA", 12, 0.12, -13, 8.9);
+    laneMark("slideLaneB", 12, 0.12, -13, 12.1);
+    for (let i = 0; i < 5; i++) laneMark("slideTick" + i, 0.12, 3.2, -19 + i * 3, 10.5);
+    box("slidePad", 3.2, 1.4, 3.2, -20.6, 0, 10.5, MAT.wallDark);
+
+    // Crouch: a 0.9 m slot between two waist-high walls. Standing does not fit;
+    // the low stance does, and the walls read the camera height from outside.
+    box("crouchWallA", 0.4, 1.1, 5, -9.6, 0, 15, MAT.wallDark);
+    box("crouchWallB", 0.4, 1.1, 5, -8.3, 0, 15, MAT.wallDark);
+
+    // Firing range: plates bolted to the north wall, breakable in one hit.
+    box("targetA", 1.0, 1.0, 0.16, 12, 1.15, -22.3, MAT.accent);
+    box("targetB", 1.0, 1.0, 0.16, 16, 1.15, -22.3, MAT.accent);
+    box("targetC", 1.0, 1.0, 0.16, 20, 1.15, -22.3, MAT.accent);
+
     // ---------------------------------------------------------------- destruction
     // The test arena breaks like the office: crates, low cover, the tunnel shell
     // and the ledges can be shot apart, and the crate stacks obey the same
@@ -333,6 +354,8 @@
           breakable(mesh, { hp: 5, kind: "wall", pieces: 6, hex: "#b9c0c8", size: 0.8 });
         } else if (/^ledge[AB]$/.test(n)) {
           breakable(mesh, { hp: 6, kind: "stone", pieces: 6, hex: "#b9c0c8", size: 0.9 });
+        } else if (/^target[A-C]$/.test(n)) {
+          breakable(mesh, { hp: 1, kind: "stone", pieces: 4, hex: "#2f5d73", size: 0.35 });
         }
       }
     }
@@ -342,6 +365,12 @@
       slopes,
       meshes,
       spawn: new BABYLON.Vector3(0, 0, 16),
+      // Both team starts face the middle across open floor; no mode needs a
+      // second map to have somewhere sensible to spawn.
+      spawns: {
+        0: [[-4, 0, 16], [4, 0, 16], [-9, 0, 13]],
+        1: [[-9, 0, -5], [0, 0, -9], [9, 0, -5]],
+      },
       bounds: { size: 46 },
       destruction,
       stairs: {

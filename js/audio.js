@@ -30,6 +30,8 @@
     body: "impact_stone",
     wall: "impact_stone",
     glass: "impact_metal",
+    cardboard: "impact_wood",
+    plastic: "impact_metal",
   };
   // Concrete / wood / sand reuse the footstep groups.
   const STEP_SAMPLE = {
@@ -40,6 +42,7 @@
   };
 
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+  const MAX_VOICES = 28;
 
   function create(scene, camera) {
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -50,6 +53,15 @@
     let noiseBuf = null;
     let muted = false;
     let volume = 0.5;
+    let voices = 0;
+    // One-shots share a voice cap. A pile of simultaneous impacts should thin
+    // out, not clip the master bus into a buzz.
+    function takeVoice(dur) {
+      if (voices >= MAX_VOICES) return false;
+      voices++;
+      setTimeout(() => { voices = Math.max(0, voices - 1); }, Math.max(50, (dur || 0.2) * 1000));
+      return true;
+    }
     // Channels: effect bus and a slow music bed, both under the master gain.
     let sfxBus = null;
     let musicBus = null;
@@ -61,6 +73,7 @@
     let roomFeedback = null;
     let roomTone = null;
     let roomWet = null;
+    let lowFilter = null;
     let spaceKind = "outdoor";
     let music = null;
     const bank = {};       // group -> [AudioBuffer]
@@ -196,6 +209,7 @@
     function noise(opts) {
       if (!ctx || muted) return;
       const o = opts;
+      if (!takeVoice(o.dur)) return;
       const sp = o.pos ? space(o.pos) : { gain: 1, pan: 0 };
       const t = ctx.currentTime + (o.delay || 0);
       const dur = o.dur || 0.2;
@@ -222,6 +236,7 @@
     function tone(opts) {
       if (!ctx || muted) return;
       const o = opts;
+      if (!takeVoice(o.dur)) return;
       const sp = o.pos ? space(o.pos) : { gain: 1, pan: 0 };
       const t = ctx.currentTime + (o.delay || 0);
       const dur = o.dur || 0.2;
@@ -571,6 +586,229 @@
       return true;
     }
 
+    // ---- juice pass: charge, chain, catch and whiff ----------------------
+    // Charge is heard before it is seen: three steps per weight, each one a
+    // tighter, brighter interval. Crossing 100% adds the octave.
+    function chargeTier(kind, tier) {
+      if (!ctx || muted) return false;
+      const base = kind === "heavy" ? 116 : kind === "light" ? 232 : 174;
+      const step = tier >= 3 ? 2 : tier === 2 ? 1.5 : tier === 1 ? 1.25 : 1;
+      const hz = base * step;
+      tone({ type: "sine", f0: hz, f1: hz * 1.015, dur: tier >= 3 ? 0.22 : 0.14, gain: tier >= 3 ? 0.085 : 0.05 });
+      if (tier >= 2) tone({ type: "triangle", f0: hz * 2, f1: hz * 2.02, dur: 0.1, gain: 0.028 });
+      if (tier >= 3) tone({ type: "sine", f0: hz * 4, f1: hz * 4, dur: 0.18, gain: 0.02, delay: 0.02 });
+      return true;
+    }
+
+    // A perfect throw feeds the next one: each consecutive perfect steps the
+    // chime up a semitone, then resets after a miss.
+    function perfectStreak(n) {
+      if (!ctx || muted) return false;
+      const base = 620;
+      const step = Math.min(12, Math.max(0, (n || 1) - 1));
+      const hz = base * Math.pow(2, step / 12);
+      tone({ type: "triangle", f0: hz, f1: hz * 1.5, dur: 0.16, gain: 0.1 });
+      tone({ type: "sine", f0: hz * 2, f1: hz * 2.6, dur: 0.24, gain: 0.055, delay: 0.05 });
+      return true;
+    }
+
+    function chainClack(n, pos) {
+      if (!ctx || muted) return false;
+      const step = Math.min(6, Math.max(0, (n || 1) - 1));
+      noise({ pos, dur: 0.05, type: "bandpass", f0: 1700 + step * 130, q: 2.4, gain: 0.14 });
+      tone({ pos, type: "square", f0: 420 + step * 55, f1: 300 + step * 40, dur: 0.06, gain: 0.05 });
+      return true;
+    }
+
+    function tkCatch(pos) {
+      if (!ctx || muted) return false;
+      noise({ pos, dur: 0.08, type: "highpass", f0: 2800, gain: 0.16 });
+      tone({ pos, type: "triangle", f0: 980, f1: 1460, dur: 0.12, gain: 0.08 });
+      return true;
+    }
+
+    function tkWhiff() {
+      if (!ctx || muted) return false;
+      noise({ dur: 0.2, type: "bandpass", f0: 900, f1: 260, q: 1.2, gain: 0.11, attack: 0.02 });
+      return true;
+    }
+
+    // ---- juice pass: weapon stage feedback ------------------------------
+    function lowAmmo() {
+      if (!ctx || muted) return false;
+      if (!gate("lowammo", 420)) return false;
+      tone({ type: "square", f0: 1160, f1: 620, dur: 0.035, gain: 0.055 });
+      noise({ dur: 0.05, type: "highpass", f0: 3200, gain: 0.07, delay: 0.03 });
+      return true;
+    }
+
+    function reloadStage(i) {
+      if (!ctx || muted) return false;
+      const stage = Math.max(0, Math.min(2, i | 0));
+      noise({ dur: 0.05, type: "highpass", f0: 2500 + stage * 650, gain: 0.12 });
+      tone({ type: "triangle", f0: 210 - stage * 25, f1: 160 - stage * 20, dur: 0.05, gain: 0.05 });
+      return true;
+    }
+
+    function meleeHit() {
+      if (!ctx || muted) return false;
+      noise({ dur: 0.1, type: "bandpass", f0: 520, f1: 180, q: 1.2, gain: 0.35 });
+      tone({ type: "sine", f0: 150, f1: 52, dur: 0.16, gain: 0.24 });
+      return true;
+    }
+
+    function wallbang(pos) {
+      if (!ctx || muted) return false;
+      noise({ pos, dur: 0.08, type: "bandpass", f0: 1500, f1: 500, q: 1.6, gain: 0.16 });
+      return true;
+    }
+
+    // ---- juice pass: emotional stingers ----------------------------------
+    function shieldTinnitus() {
+      if (!ctx || muted) return false;
+      tone({ type: "sine", f0: 3150, f1: 3050, dur: 1.1, gain: 0.028, attack: 0.01 });
+      tone({ type: "sine", f0: 4720, f1: 4680, dur: 0.85, gain: 0.012, delay: 0.04 });
+      return true;
+    }
+
+    function matchPoint() {
+      if (!ctx || muted) return false;
+      tone({ type: "sine", f0: 72, f1: 38, dur: 0.9, gain: 0.3 });
+      tone({ type: "triangle", f0: 144, f1: 76, dur: 0.5, gain: 0.1, delay: 0.04 });
+      return true;
+    }
+
+    function defeat() {
+      if (!ctx || muted) return false;
+      tone({ type: "sawtooth", f0: 300, f1: 110, dur: 0.7, gain: 0.08 });
+      noise({ dur: 0.5, type: "lowpass", f0: 800, f1: 180, gain: 0.1, delay: 0.1 });
+      return true;
+    }
+
+    // ---- juice pass: office life ----------------------------------------
+    let officeTimer = 0;
+    function officeAmbience(on) {
+      if (!ctx) return false;
+      if (!on) { clearTimeout(officeTimer); officeTimer = 0; return true; }
+      if (officeTimer) return true;
+      const tick = () => {
+        if (!ctx || muted) { officeTimer = setTimeout(tick, 2400); return; }
+        const pick = Math.random();
+        if (pick < 0.34) {
+          // A phone rings twice, far down the corridor.
+          const pos = { x: (Math.random() - 0.5) * 26, y: 1.8, z: (Math.random() - 0.5) * 26 };
+          tone({ pos, type: "sine", f0: 1180, f1: 1180, dur: 0.15, gain: 0.02 });
+          tone({ pos, type: "sine", f0: 1180, f1: 1180, dur: 0.15, gain: 0.02, delay: 0.2 });
+        } else if (pick < 0.68) {
+          // The coffee machine finishes its cycle.
+          noise({ dur: 0.5, type: "lowpass", f0: 360, gain: 0.025 });
+          tone({ type: "sine", f0: 180, f1: 210, dur: 0.35, gain: 0.018, delay: 0.3 });
+        } else {
+          // Someone typing, then stopping.
+          for (let i = 0; i < 5; i++) noise({ dur: 0.025, type: "highpass", f0: 2800, gain: 0.02, delay: i * 0.07 });
+        }
+        officeTimer = setTimeout(tick, 4200 + Math.random() * 6200);
+      };
+      officeTimer = setTimeout(tick, 1800);
+      return true;
+    }
+
+    function doorSlam(pos) {
+      if (!ctx || muted) return false;
+      noise({ pos, dur: 0.08, type: "lowpass", f0: 1200, f1: 280, gain: 0.16 });
+      tone({ pos, type: "sine", f0: 120, f1: 60, dur: 0.12, gain: 0.12 });
+      return true;
+    }
+
+    function chairRoll(pos) {
+      if (!ctx || muted) return false;
+      noise({ pos, dur: 0.25, type: "bandpass", f0: 900, f1: 1500, q: 3, gain: 0.045, attack: 0.05 });
+      return true;
+    }
+
+    // ---- second pass -----------------------------------------------------
+    // Dynamic music: the bed leans forward when the player is ahead and drops
+    // back when behind, without swapping tracks or loading another loop.
+    function musicIntensity(level) {
+      const v = Math.max(-1, Math.min(1, Number(level) || 0));
+      if (!ctx || !musicBus) return v;
+      const target = Math.max(0.0001, musicVolume * (0.72 + Math.max(0, v) * 0.5));
+      try { musicBus.gain.setTargetAtTime(target, ctx.currentTime, 0.8); } catch (e) { /* closed */ }
+      return v;
+    }
+
+    function killChoir(n) {
+      if (!ctx || muted) return false;
+      const root = 196;
+      const count = Math.max(1, Math.min(4, n || 1));
+      for (let i = 0; i < count; i++) {
+        const hz = root * Math.pow(2, i / 4);
+        tone({ type: "triangle", f0: hz, f1: hz * 1.01, dur: 0.7, gain: 0.035, delay: i * 0.02 });
+        tone({ type: "sine", f0: hz * 2, f1: hz * 2, dur: 0.55, gain: 0.018, delay: 0.06 + i * 0.02 });
+      }
+      return true;
+    }
+
+    // A radio squelch: the bark is text in the HUD, the sound is the net.
+    function radioBark() {
+      if (!ctx || muted) return false;
+      noise({ dur: 0.045, type: "highpass", f0: 2400, gain: 0.055 });
+      tone({ type: "square", f0: 720, f1: 480, dur: 0.035, gain: 0.025, delay: 0.02 });
+      return true;
+    }
+
+    // Footsteps crossfade between materials instead of snapping: the old
+    // surface plays under the new one for one step.
+    function stepBlend(from, to, pos) {
+      if (!ctx || muted) return false;
+      const a = STEP_SAMPLE[from] || "step_concrete";
+      const b = STEP_SAMPLE[to] || "step_concrete";
+      sample(a, { pos, vol: 0.2, rate: 0.96 });
+      sample(b, { pos, vol: 0.24, rate: 1.02 });
+      return true;
+    }
+
+    function replaySting() {
+      if (!ctx || muted) return false;
+      tone({ type: "triangle", f0: 740, f1: 990, dur: 0.1, gain: 0.08 });
+      tone({ type: "sine", f0: 1480, f1: 1480, dur: 0.16, gain: 0.04, delay: 0.05 });
+      return true;
+    }
+
+    function roundWin() {
+      if (!ctx || muted) return false;
+      tone({ type: "triangle", f0: 392, f1: 523, dur: 0.2, gain: 0.1 });
+      tone({ type: "sine", f0: 659, f1: 784, dur: 0.25, gain: 0.06, delay: 0.08 });
+      return true;
+    }
+
+    function doorCreak(pos) {
+      if (!ctx || muted) return false;
+      if (!gate("doorcreak", 900)) return false;
+      noise({ pos, dur: 0.3, type: "bandpass", f0: 620, f1: 1100, q: 5, gain: 0.035, attack: 0.06 });
+      return true;
+    }
+
+    // Low-health mix: rather than layering another beep over the existing
+    // warning, the effect bus itself closes down, so the world sounds like it
+    // is coming through a wall until health recovers.
+    function lowHealthMix(on) {
+      if (!ctx || !sfxBus || !master) return false;
+      if (!lowFilter) {
+        lowFilter = ctx.createBiquadFilter();
+        lowFilter.type = "lowpass";
+        lowFilter.frequency.value = 20000;
+        lowFilter.Q.value = 0.4;
+        try { sfxBus.disconnect(); } catch (e) { /* not connected */ }
+        sfxBus.connect(lowFilter);
+        lowFilter.connect(master);
+      }
+      const t = ctx.currentTime;
+      lowFilter.frequency.cancelScheduledValues(t);
+      lowFilter.frequency.setTargetAtTime(on ? 1700 : 20000, t, 0.25);
+      return true;
+    }
+
     function setMuted(on) {
       muted = !!on;
       if (muted) carryStop();
@@ -674,6 +912,10 @@
       confirm, elim, lowHp, shieldBreak,
       carryStart, carryStop, propThump, throwProp, whoosh,
       duck, killChime, breath, roomBed, bell, casing, effort, ambience,
+      chargeTier, perfectStreak, chainClack, tkCatch, tkWhiff,
+      lowAmmo, reloadStage, meleeHit, wallbang, shieldTinnitus, matchPoint, defeat,
+      officeAmbience, doorSlam, chairRoll,
+      musicIntensity, killChoir, radioBark, stepBlend, replaySting, roundWin, doorCreak, lowHealthMix,
       setMuted, toggleMute, setVolume, setSfxVolume, setMusicVolume, setSpace,
       get space() { return spaceKind; },
       get volume() { return volume; },

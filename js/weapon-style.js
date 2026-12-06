@@ -25,6 +25,9 @@
     { id: "smg", name: "VX-4", label: "SMG", ammo: 36, rate: 0.075, damage: 17, reload: 1.3, recoil: 0.72, auto: true, range: 0.8, spread: 1.45 },
     { id: "shotgun", name: "M12", label: "SHOTGUN", ammo: 8, rate: 0.62, damage: 64, reload: 1.9, recoil: 1.7, auto: false, range: 0.45, spread: 2.4 },
     { id: "sniper", name: "LR-7", label: "DMR", ammo: 6, rate: 0.78, damage: 82, reload: 2.1, recoil: 1.9, auto: false, range: 1.4, spread: 0.55 },
+    { id: "carbine", name: "K-7", label: "CARBINE", ammo: 24, rate: 0.095, damage: 19, reload: 1.35, recoil: 0.8, auto: true, range: 0.85, spread: 1.1 },
+    { id: "marksman", name: "MK-2", label: "MARKSMAN", ammo: 10, rate: 0.28, damage: 48, reload: 1.8, recoil: 1.5, auto: false, range: 1.3, spread: 0.7 },
+    { id: "revolver", name: "R-6", label: "REVOLVER", ammo: 6, rate: 0.42, damage: 40, reload: 1.9, recoil: 1.6, auto: false, range: 0.6, spread: 1.25 },
   ];
 
   // Build one PBR material per role, shared by every weapon that uses it.

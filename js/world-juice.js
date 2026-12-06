@@ -73,7 +73,11 @@
     // ---- rain on the island ----------------------------------------------
     const rain = document.createElement("div");
     rain.id = "sp-rain";
-    for (let i = 0; i < 70; i++) {
+    // The drops are DOM nodes, so this is a real main-thread budget. LOW pays
+    // for a hint of weather, not the full curtain.
+    const q = window.__quality && window.__quality.state ? window.__quality.state() : null;
+    const drops = q && q.profile === "potato" ? 14 : q && q.profile === "low" ? 24 : 70;
+    for (let i = 0; i < drops; i++) {
       const d = document.createElement("i");
       d.style.left = (Math.random() * 100).toFixed(2) + "%";
       d.style.animationDuration = (0.45 + Math.random() * 0.5).toFixed(2) + "s";
@@ -147,6 +151,7 @@
     });
     const shock = [];
     function shockwave(pos, radius) {
+      if (shock.length >= 6) return;
       try {
         const ring = BABYLON.MeshBuilder.CreateTorus("spShock", { diameter: 1, thickness: 0.05, tessellation: 40 }, scene);
         ring.position.set(pos.x, 0.06, pos.z);
@@ -191,6 +196,16 @@
       };
     }
 
+    // One wind clock for the whole room: the flag, the loose papers and the
+    // blinds all read the same gust, so the air feels like one system.
+    window.__spWind = window.__spWind || { t: 0, gust: 0 };
+    scene.onBeforeRenderObservable.add(() => {
+      const dt = Math.min(0.05, scene.getEngine().getDeltaTime() / 1000);
+      const w = window.__spWind;
+      w.t += dt;
+      w.gust += ((Math.sin(w.t * 0.31) * 0.5 + 0.5) - w.gust) * (1 - Math.exp(-1.2 * dt));
+    });
+
     // ---- flag: cloth that flutters with the room draft -------------------
     try {
       const flag = BABYLON.MeshBuilder.CreatePlane("spFlag", {
@@ -207,11 +222,19 @@
       flag.material = fm;
       const vp = flag.getVerticesData(BABYLON.VertexBuffer.PositionKind);
       const base = vp.slice();
+      let flagTick = 0;
       scene.onBeforeRenderObservable.add(() => {
-        const t = performance.now() / 1000;
+        // Cloth at 30 Hz: the eye cannot see more, and the vertex upload was
+        // running on every frame even on the menu.
+        flagTick += scene.getEngine().getDeltaTime() / 1000;
+        if (flagTick < 1 / 30) return;
+        flagTick = 0;
+        const wind = window.__spWind || { t: 0, gust: 0 };
+        const t = wind.t;
+        const gain = 0.55 + wind.gust * 1.1;
         for (let i = 0; i < vp.length; i += 3) {
           const x = base[i];
-          vp[i + 2] = base[i + 2] + Math.sin(x * 3 + t * 3.2) * 0.1 * (x + 1);
+          vp[i + 2] = base[i + 2] + Math.sin(x * 3 + t * 3.2) * 0.1 * (x + 1) * gain;
         }
         flag.updateVerticesData(BABYLON.VertexBuffer.PositionKind, vp);
       });
@@ -220,6 +243,8 @@
     // ---- paper debris ----------------------------------------------------
     const papers = [];
     function paperBurst(pos, n, opt) {
+      // Pool cap: a chain reaction cannot turn the room into a paper storm.
+      if (papers.length >= 28) return;
       const o = opt || {};
       const size = o.size || 0.16;
       const spread = o.spread == null ? 0.8 : o.spread;
@@ -275,6 +300,7 @@
         if (BABYLON.Vector3.Distance(t.home, pos) > r) continue;
         t.fall = 0.08 + Math.random() * 0.35;
         t.vy = -0.4;
+        if (window.__fx && window.__fx.dustPuff) window.__fx.dustPuff(t.home, 3, 0.22);
         t.drift.set((Math.random() - 0.5) * 0.8, 0, (Math.random() - 0.5) * 0.8);
       }
     }

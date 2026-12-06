@@ -8,6 +8,8 @@
 // for frame rate when the GPU is struggling.
 //
 // Profiles are data, so the same assets serve a laptop and a desktop:
+//   potato    integrated-graphics floor: 0.65x pixels, no post chain,
+//             512px shadows, CSS-only vignette/grain
 //   low       baked-fill only, no AO/reflections, resolution floor
 //   balanced  AO + probe fill + bloom/grain/grade (the default)
 //   ultra     the high-end appearance mode: 4K shadows, 512px probe,
@@ -16,22 +18,35 @@
 //             ray-marched light scattering, extra accent lights, glow,
 //             denser atmosphere and the strongest AO/SSR
 //
-// Two ways to choose: ?quality=low|balanced|ultra|rtx, or press G in game.
+// Two ways to choose: ?quality=potato|low|balanced|ultra|rtx, or press G.
 // Classic script: uses the global BABYLON build and exposes window.createQuality.
 (() => {
   "use strict";
 
   // RTX is deliberately not in the G-cycle: it should only be entered from
   // Settings on a desktop with an RTX-class GPU, never by mashing a key.
-  const ORDER = ["low", "balanced", "ultra"];
+  const ORDER = ["potato", "low", "balanced", "ultra"];
 
   // scale/minScale/maxScale are Babylon hardware scaling levels: 1 renders at
   // native size, above 1 renders fewer pixels, below 1 supersamples.
   const PROFILES = {
+    // The floor for integrated graphics: fewer pixels, no post chain at all,
+    // and a 512px shadow map. The CSS vignette/grain in the HUD keeps the
+    // palette from looking like a different game.
+    potato: {
+      label: "POTATO",
+      scale: 1.55, minScale: 1.4, maxScale: 2.1,
+      env: 0, probe: 0, shadowSize: 512, shadowRefresh: 3, anisotropy: 1, dust: false,
+      ssao: false, ssr: false, dof: false, motionBlur: 0, heat: 0, shafts: 0,
+      shadowQuality: 0, darkness: 0.46, bias: 0.0022, normalBias: 0.045,
+      bloom: { weight: 0, threshold: 1, kernel: 8 },
+      grain: 0, chromatic: 0, sharpen: 0, vignette: 0, noPost: true,
+      exposure: 1.06, contrast: 1.05, saturation: 4, grade: false,
+    },
     low: {
       label: "LOW",
       scale: 1.3, minScale: 1.15, maxScale: 1.9,
-      env: 0, probe: 0, shadowSize: 2048, anisotropy: 1, dust: false,
+      env: 0, probe: 0, shadowSize: 1024, shadowRefresh: 2, anisotropy: 1, dust: false,
       ssao: false, ssr: false, dof: false, motionBlur: 0, heat: 0, shafts: 0,
       shadowQuality: 0, darkness: 0.42, bias: 0.0016, normalBias: 0.03,
       bloom: { weight: 0.2, threshold: 0.88, kernel: 32 },
@@ -157,6 +172,7 @@
     const ua = navigator.userAgent || "";
     if (/Android|iPhone|iPad|iPod|Mobile/i.test(ua)) return "low";
     const h = hardwareInfo();
+    if (h.cores <= 2 || h.mem <= 2) return "potato";
     if (h.cores <= 4 || h.mem <= 4) return "low";
     // Auto picks the appearance mode only where the machine has headroom:
     // a desktop GPU, many cores, enough RAM and WebGL2. Laptops start safe on
@@ -166,7 +182,7 @@
   }
 
   function requested() {
-    const m = /[?&]quality=(low|balanced|ultra|rtx|auto)/i.exec((typeof location !== "undefined" && location.search) || "");
+    const m = /[?&]quality=(potato|low|balanced|ultra|rtx|auto)/i.exec((typeof location !== "undefined" && location.search) || "");
     if (!m) return null;
     return m[1].toLowerCase() === "auto" ? detect() : m[1].toLowerCase();
   }
@@ -225,7 +241,10 @@
     const dpr = Math.min(1.5, Math.max(1, (typeof devicePixelRatio === "number" && devicePixelRatio) || 1));
     function applyScale() {
       const logical = Math.min(1, scale);
-      try { engine.setHardwareScalingLevel(logical / dpr); } catch (err) { /* engine gone */ }
+      // LOW and POTATO render at CSS pixels, not at 125-150% display scaling:
+      // the extra pixels are the first thing a weak GPU cannot afford.
+      const cap = name === "potato" || name === "low" ? 1 : dpr;
+      try { engine.setHardwareScalingLevel(logical / cap); } catch (err) { /* engine gone */ }
     }
 
     function warn(what, err) {
@@ -341,6 +360,9 @@
           && rt.getSize().width !== want) {
           rt.resize(want);
         }
+        // Movers still need a fresh map, but LOW can refresh every other frame
+        // and POTATO every third; the eye reads the contact shadow, not its age.
+        if (rt && q.shadowRefresh) rt.refreshRate = q.shadowRefresh;
       } catch (err) {
         warn("shadow tuning", err);
       }
@@ -476,6 +498,7 @@
       // ?post=0 is the escape hatch for a machine where the chain cannot run.
       // The chain itself is on by default: the black screen was the sharpen
       // pass, not the pipeline.
+      if (q.noPost) return;
       if (typeof location !== "undefined" && /[?&]post=0/.test(location.search)) return;
       if (!BABYLON.DefaultRenderingPipeline) return;
       try {
@@ -860,15 +883,16 @@
     function adapt(dt) {
       frames++;
       clock += dt;
-      if (clock < 1) return;
+      // A 0.75 s window responds quickly without chasing a single hitch.
+      if (clock < 0.75) return;
       const now = frames / clock;
       fps = fps ? fps + (now - fps) * 0.5 : now;
       frames = 0;
       clock = 0;
       const q = p();
       // Pixels are the cheapest thing to give back, so try that first.
-      if (fps < 46 && scale < q.maxScale) {
-        scale = Math.min(q.maxScale, scale + 0.06);
+      if (fps < 44 && scale < q.maxScale) {
+        scale = Math.min(q.maxScale, scale + 0.05);
         applyScale();
       } else if (fps > 58 && scale > q.minScale) {
         scale = Math.max(q.minScale, scale - 0.03);
@@ -876,9 +900,11 @@
       }
       // Consistent frame pacing matters more than the average: three bad
       // seconds in a row and an effect goes.
-      if (fps < 34) slow++;
+      // Four consecutive bad windows before an effect is removed: hysteresis
+      // stops one compile stutter or a single alt-tab from shedding the look.
+      if (fps < 32) slow++;
       else slow = Math.max(0, slow - 1);
-      if (slow >= 3) {
+      if (slow >= 4) {
         slow = 0;
         dropOne();
       }
@@ -899,6 +925,7 @@
       return {
         profile: name,
         label: p().label,
+        post: !p().noPost,
         scale: +scale.toFixed(2),
         fps: Math.round(fps),
         shed,
